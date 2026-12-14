@@ -88,7 +88,8 @@ def run_comparison(trainer, X, y):
         if classifier == 'omiclass':
             continue
         key = 'logistic_regression' if classifier == 'lr' else classifier
-        if classifier == 'lr':
+        tree = cfg.marker_selection.method == 'tree_importance'
+        if classifier == 'lr' and not tree:
             directory = artifacts/'classifier_training/lr'
             directory.mkdir(parents=True, exist_ok=False)
             local = cfg.model_copy(deep=True)
@@ -101,25 +102,42 @@ def run_comparison(trainer, X, y):
             protocol = 'existing_nested_cv_lr_with_native_fold_preprocessing'
         else:
             def builder():
-                base = (heads.svm_pipeline(r.random_state, probability=False) if classifier == 'svm'
+                base = (heads.lr_pipeline(r.random_state) if classifier == 'lr' else
+                    heads.svm_pipeline(r.random_state, probability=False) if classifier == 'svm'
                     else ArticleMLPClassifier(cfg, artifacts/'classifier_training/mlp-tmp'))
+                if tree:
+                    return trainer._with_bulkformer_reduction(lambda: base)()
                 return PartitionClassifier(base, preprocess(), seed=r.random_state,
                     inner_cv=r.tuning.inner_cv or 3)
             svm = classifier == 'svm'
+            space = {}
+            if tree and classifier == 'lr':
+                from skopt.space import Categorical
+                space = {'estimator__logistic_regression__C': Categorical(cfg.classification.lr_c_values),
+                         'estimator__logistic_regression__class_weight': Categorical([None, 'balanced'])}
+            iterations = trainer._tune_iterations() if tree else 0
             cv = nested_oof_cv(model_builder=builder, X=X, y=y,
                 outer_splits=r.cv_folds or 5, seed=r.random_state,
-                tune_space={}, tune_iter=0, tune_scoring=r.scoring,
-                tune_inner_cv=r.tuning.inner_cv or 3, n_jobs=r.n_jobs, feature_cfg=None,
+                tune_space=space, tune_iter=iterations, tune_scoring=r.scoring,
+                tune_inner_cv=r.tuning.inner_cv or 3, n_jobs=r.n_jobs,
+                feature_cfg=r.feature_selection if tree else None,
                 eval_calibrated_in_cv=svm, calib_method='sigmoid', calib_cv=r.cv_folds or 5,
                 calibration_ensemble=False)
-            model = (calibrate_within_training(fitted_or_builder=builder(), Xtr_used=X, ytr=y,
+            from omiclass.train.cv_engine import inner_select_recipe
+            _, params, _, _ = inner_select_recipe(model_builder=builder, Xtr=X, ytr=y,
+                tune_space=space, tune_iter=iterations, tune_scoring=r.scoring,
+                tune_inner_cv=r.tuning.inner_cv or 3, seed=r.random_state, n_jobs=r.n_jobs,
+                feature_cfg=r.feature_selection if tree else None)
+            final = builder().set_params(**params)
+            model = (calibrate_within_training(fitted_or_builder=final, Xtr_used=X, ytr=y,
                 method='sigmoid', cv=r.cv_folds or 5, seed=r.random_state, ensemble=False)
-                if svm else builder().fit(X, y))
+                if svm else final.fit(X, y))
             protocol = ('fixed_rbf_svm_with_fold_local_sigmoid_calibration' if svm
+                        else 'nested_cv_lr_with_tree_importance' if classifier == 'lr'
                         else 'existing_article_mlp_fixed_epochs')
         path = artifacts/f'{key}.joblib'
-        joblib.dump(model, path)
         paths[key], trainer.final_models[key], trainer.cv_results[key] = path, model, cv
+        trainer._save_model(model, path.name, model_key=key)
         row = dict(model=key, classifier=classifier, protocol=protocol, status='ok', error='',
                    **selection_summary(cv.per_fold_metrics, r.scoring))
         board = pd.concat([board, pd.DataFrame([row])], ignore_index=True)
@@ -163,7 +181,8 @@ def run_comparison(trainer, X, y):
             cfg_short=dict(classifier=family, protocol='training_only_native_comparison', scoring=r.scoring),
             class_name_map=dict(enumerate(cfg.project.classes_names or list(map(str,classes)))),
             extra_metrics=['precision_macro', 'recall_macro'])
-    pd.concat(folds, ignore_index=True).to_csv(out/'cv_metrics.csv', index=False)
+    from omiclass.utils.artifacts import metric_frame
+    metric_frame(pd.concat(folds, ignore_index=True)).to_csv(out/'cv_metrics.csv', index=False)
     pd.concat(oof, ignore_index=True).to_csv(out/'oof_predictions.csv', index=False)
     joblib.dump(trainer.cv_results, out/'cv_results.joblib')
     write_json(out/'classification.json', dict(classifiers=requested,

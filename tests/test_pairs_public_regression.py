@@ -50,7 +50,11 @@ def test_original_trainer_predictions_metrics_artifacts_and_rng_are_exact(tmp_pa
         num_leaves=[3, 5], max_depth=[2, 3], feature_fraction=[.9, 1.], bagging_fraction=[.9, 1.],
         min_child_samples=[2, 3], bagging_freq=[0, 1], lambda_l1=[.01, .02], lambda_l2=[.01, .02]))
     current_cfg, old_cfg = Config(**raw), schema.Config(**raw)
-    assert current_cfg.model_dump(mode="json") == old_cfg.model_dump(mode="json")
+    current_values = current_cfg.model_dump(mode="json")
+    # The local baseline added an optional separate measured-count source after
+    # this historical revision. Its unset value does not change this experiment.
+    assert current_values['de'].pop('training_counts_path', None) is None
+    assert current_values == old_cfg.model_dump(mode="json")
     rng = np.random.RandomState(80)
     X = pd.DataFrame(rng.lognormal(size=(48, 12)), columns=[f"g{i}" for i in range(12)])
     y = pd.Series([0, 1]*24)

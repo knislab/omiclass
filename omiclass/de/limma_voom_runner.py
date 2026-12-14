@@ -14,6 +14,7 @@ from omiclass.errors.errors import RBackendError, GCError
 from omiclass.reporting.de_report import write_de_geneset_report_html
 from omiclass.utils.debug import debug_volcano_plot_from_limma
 from omiclass.utils.toolbox import get_class_display_name
+from omiclass.utils.r_context import r_context
 def _r_runtime():
     try:
         import rpy2.robjects as ro
@@ -271,7 +272,10 @@ class LimmaVoomRunner:
         else:
             r_script_path = Path(r_script_path)
         
-        temp_dir = Path(tempfile.mkdtemp(prefix='limma-', dir=output_dir))
+        scratch = os.environ.get('OMICLASS_SCRATCH_ROOT')
+        if scratch:
+            Path(scratch).mkdir(parents=True, exist_ok=True)
+        temp_dir = Path(tempfile.mkdtemp(prefix='limma-', dir=scratch or output_dir))
                 
         try:
             expr_filepath = temp_dir / "counts_data.csv"
@@ -303,25 +307,26 @@ class LimmaVoomRunner:
             with open(json_filepath, 'w') as f:
                 json.dump(config_data, f, indent=4)
             
-            if not self.r_loaded:
+            with r_context(ro):
+                if not self.r_loaded:
+                    try:
+                        ro.r.source(str(r_script_path))
+                        if backend == "voom":
+                            self.r_voom_func = ro.globalenv['execute_limma_voom_de']
+                        else:
+                            self.r_voom_func = ro.globalenv['execute_limma_de']
+                        self.r_loaded = True
+                    except RRuntimeError as e:
+                        raise RBackendError(
+                            f"Failed to load R script '{r_script_path}': {e}"
+                        ) from e
+
                 try:
-                    ro.r.source(str(r_script_path))
-                    if backend == "voom":
-                        self.r_voom_func = ro.globalenv['execute_limma_voom_de']
-                    else:
-                        self.r_voom_func = ro.globalenv['execute_limma_de']
-                    self.r_loaded = True
+                    r_result_str = self.r_voom_func(str(json_filepath))[0]
                 except RRuntimeError as e:
                     raise RBackendError(
-                        f"Failed to load R script '{r_script_path}': {e}"
+                        "R function execute_limma_voom_de crashed: " + str(e)
                     ) from e
-            
-            try:
-                r_result_str = self.r_voom_func(str(json_filepath))[0]
-            except RRuntimeError as e:
-                raise RBackendError(
-                    "R function execute_limma_voom_de crashed: " + str(e)
-                ) from e
             
             r_result_dict = json.loads(r_result_str)
             if r_result_dict.get('status') == 'error':
@@ -331,8 +336,6 @@ class LimmaVoomRunner:
             
             df = pd.read_csv(output_filepath)
             df.set_index('gene_id', inplace=True)
-            plot_output_filepath = output_dir
-            plot_output_filepath.mkdir(parents=True, exist_ok=True)
             summary = None
             pairwise_df = pd.DataFrame()
 
@@ -352,15 +355,15 @@ class LimmaVoomRunner:
                 train_artifacts_dir = base_output_dir / "train_artifacts"
                 train_artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-                distance_matrix, pair_dicts, close_pairs = self._compute_close_class_pairs(
-                    X,
-                    M,
-                    design_col,
-                    pca_components=gs_cfg.pca_components,
-                    pair_count=gs_cfg.close_pair_count,
-                    distance_method=gs_cfg.close_pair_distance_method,
-                    knn_k=gs_cfg.close_pair_knn_k,
-                )
+                distance_matrix, pair_dicts, close_pairs = pd.DataFrame(), [], []
+                # Keep requested reporting diagnostics. In repeated fitting the
+                # SVD cannot affect selected genes when the pair budget is zero.
+                if close_pair_budget > 0 or report:
+                    distance_matrix, pair_dicts, close_pairs = self._compute_close_class_pairs(
+                        X, M, design_col, pca_components=gs_cfg.pca_components,
+                        pair_count=gs_cfg.close_pair_count,
+                        distance_method=gs_cfg.close_pair_distance_method,
+                        knn_k=gs_cfg.close_pair_knn_k)
                 if distance_matrix.empty:
                     pd.DataFrame().to_csv(train_artifacts_dir / "class_distance_matrix.csv")
                 else:
@@ -389,7 +392,8 @@ class LimmaVoomRunner:
                     with open(pairwise_json_filepath, 'w') as f:
                         json.dump(pairwise_config, f, indent=4)
                     try:
-                        pairwise_result_str = self.r_voom_func(str(pairwise_json_filepath))[0]
+                        with r_context(ro):
+                            pairwise_result_str = self.r_voom_func(str(pairwise_json_filepath))[0]
                     except RRuntimeError as e:
                         raise RBackendError(
                             "R function crashed during close-class pairwise DE: " + str(e)
@@ -440,12 +444,15 @@ class LimmaVoomRunner:
             raise GCError(f"LimmaRunner failed: {e}") from e
         finally:
             if temp_dir.exists():
-                shutil.rmtree(temp_dir)
+                from omiclass.utils.scratch import cleanup
+                cleanup(temp_dir)
 
     def _render_report(self, df, pairwise_df, summary, gene_list, M, design_col,
                        min_count, min_samples_frac, output_dir, base_output_dir, output_filepath,
                        covariates, analysis_label, feature_label_singular, feature_label_plural):
         """Render completed training-only DE results; never select or fit markers."""
+        plot_output_filepath = Path(output_dir)
+        plot_output_filepath.mkdir(parents=True, exist_ok=True)
         volcano_svgs = []
         fdr_thresh = self.de_cfg.fdr_thresh if self.de_cfg.fdr_thresh is not None else 0.05
         logfc_thresh = self.de_cfg.logfc_thresh if self.de_cfg.logfc_thresh is not None else 1.0

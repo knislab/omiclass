@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import warnings
 from typing import Tuple, Optional, List
 
 import numpy as np
@@ -21,7 +22,11 @@ def expression_looks_log_transformed(X: pd.DataFrame) -> bool:
     values usually have a large upper tail; already log-transformed matrices
     usually do not. Negative values also imply a transformed scale.
     """
-    vals = pd.to_numeric(X.stack(dropna=True), errors="coerce")
+    # Preserve the exact legacy scale check without emitting this diagnostic
+    # tens of thousands of times during nested fitting.
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', message='The previous implementation of stack is deprecated', category=FutureWarning)
+        vals = pd.to_numeric(X.stack(dropna=True), errors="coerce")
     vals = vals[np.isfinite(vals)]
     if vals.empty:
         return False

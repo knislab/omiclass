@@ -215,6 +215,10 @@ def report_cv(
     CV stage writer: creates reports/{model}.report.json with CV + tuning info.
     """
     per_fold = [dict(m) for m in (getattr(cvres, "per_fold_metrics", None) or [])]
+    if any(m.get('marker_selection_method') == 'tree_importance' for m in per_fold):
+        cfg_short = dict(cfg_short or {}, marker_selection_method='tree_importance',
+            importance='Random forest impurity importance (predictive, not causal or unbiased)',
+            selected_feature_counts=[m.get('n_features') for m in per_fold])
     df = pd.DataFrame(per_fold) if per_fold else pd.DataFrame()
 
     base_cols = ["accuracy", "f1_macro", "auroc_macro", "auprc_macro", "logloss"]
@@ -262,7 +266,8 @@ def report_cv(
     )
 
     p = report_json_path(run_dir, model_name)
-    p.write_text(json.dumps(asdict(doc), indent=2, default=_json_default), encoding="utf-8")
+    from omiclass.utils.artifacts import pack_provenance
+    p.write_text(json.dumps(pack_provenance(asdict(doc)), indent=2, default=_json_default), encoding="utf-8")
     return p
 
 
@@ -282,7 +287,8 @@ def finalize_report_for_model(
     """
     run_dir = Path(run_dir)
     p = report_json_path(run_dir, model_name)
-    data = json.loads(p.read_text(encoding="utf-8"))
+    from omiclass.utils.artifacts import expand_provenance, pack_provenance
+    data = expand_provenance(json.loads(p.read_text(encoding="utf-8")))
 
     # regular holdout
     tm = pd.read_csv(test_metrics_csv).to_dict(orient="records")[0]
@@ -321,7 +327,7 @@ def finalize_report_for_model(
     data.setdefault("downloads", {})
     data["downloads"]["model"] = str(model_rel_path)
 
-    p.write_text(json.dumps(data, indent=2, default=_json_default), encoding="utf-8")
+    p.write_text(json.dumps(pack_provenance(data), indent=2, default=_json_default), encoding="utf-8")
 
     hp = report_html_path(run_dir, model_name)
     html = _render_per_model_html(data, hp, run_dir, cfg=cfg)
@@ -354,13 +360,15 @@ def _render_per_fold_table(per_fold: List[Dict[str, Any]]) -> str:
         return "<div class='muted'>No per-fold metrics.</div>"
 
     cols = ["fold", "accuracy", "f1_macro"]
+    if any(r.get('marker_selection_method') == 'tree_importance' for r in per_fold):
+        cols += ['marker_selection_method', 'n_features']
     head = "<tr>" + "".join(f"<th>{esc(c)}</th>" for c in cols) + "</tr>"
     rows = []
     for r in per_fold:
         cells = []
         for c in cols:
             v = r.get(c)
-            if c == "fold":
+            if c in {"fold", "marker_selection_method", "n_features"}:
                 cells.append(f"<td>{esc(v)}</td>")
             else:
                 cells.append(f"<td>{esc(_fmt(v))}</td>")

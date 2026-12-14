@@ -22,6 +22,7 @@ from ..utils.toolbox import _to_dict, _aggregate_best_rounds, sanitize_fit_kwarg
 from ..reporting.per_model_report import report_cv
 from ..utils.param_router import split_init_and_fit_kwargs
 from .auto_config import apply_auto_config
+from omiclass.train.execution import jobs, fit_search, Store, scientific, scope, emit
 from omiclass.errors.errors import TuningError 
 from omiclass.errors.faild_model import _failed_row
 from sklearn.pipeline import Pipeline as SkPipeline
@@ -47,6 +48,8 @@ class Trainer:
     def __init__(self, cfg: Config, artifacts_dir: Union[str, Path], preprocessor=None):
         if cfg.marker_selection.method == "pairs" and preprocessor is not None:
             raise ValueError("pairs owns fold-fitted preprocessing; do not supply an upstream preprocessor")
+        if cfg.marker_selection.method == 'tree_importance' and getattr(preprocessor, 'de', False):
+            raise ValueError('tree_importance cannot be chained with DE preprocessing')
         self.cfg = cfg
         self.preprocessor = preprocessor
         self.class_name_map = None
@@ -62,7 +65,7 @@ class Trainer:
     def _with_bulkformer_reduction(self, builder):
         if self.cfg.marker_selection.method == "pairs":
             from omiclass.features.pairs import OvRTSPSelector
-            options = self.cfg.marker_selection.model_dump(exclude={"method", "search_space"})
+            options = self.cfg.marker_selection.model_dump(exclude={"method", "search_space", "tree_importance"})
 
             def pair_builder():
                 return SkPipeline([("pairs", OvRTSPSelector(**options)), ("classifier", builder())])
@@ -80,11 +83,30 @@ class Trainer:
                 estimator = PartitionClassifier(estimator, getattr(self, 'preprocessor', None),
                     self.cfg.runtime.feature_selection, seed=int(self.cfg.runtime.random_state),
                     inner_cv=int(self.cfg.runtime.tuning.inner_cv or 3))
+                if self.cfg.marker_selection.method == 'tree_importance':
+                    from omiclass.train.preprocessing import TrainingPreprocessor
+                    estimator.set_params(selector=self._tree_selector())
+                    if estimator.preprocessor is None:
+                        estimator.set_params(preprocessor=TrainingPreprocessor(self.cfg))
             return estimator
         return wrapped_builder
 
+    def _tree_selector(self):
+        from omiclass.features.tree_importance import TreeImportanceSelector
+        return TreeImportanceSelector(**self.cfg.marker_selection.tree_importance.model_dump(),
+            random_state=int(self.cfg.runtime.random_state), n_jobs=1)
+
+    def _stack_preprocessor(self):
+        prep = getattr(self, 'preprocessor', None)
+        if self.cfg.marker_selection.method != 'tree_importance':
+            return prep
+        from omiclass.train.preprocessing import TrainingPreprocessor
+        return SkPipeline([('preprocessing', prep if prep is not None else TrainingPreprocessor(self.cfg)),
+                           ('tree_importance', self._tree_selector())])
+
     def _partition_active(self):
-        return getattr(self, 'preprocessor', None) is not None or self.cfg.runtime.feature_selection.enabled
+        return (getattr(self, 'preprocessor', None) is not None or self.cfg.runtime.feature_selection.enabled
+                or self.cfg.marker_selection.method == 'tree_importance')
 
     def _reduction_space(self, space: dict) -> dict:
         if self.cfg.marker_selection.method == "pairs":
@@ -132,7 +154,7 @@ class Trainer:
         if inner == 0:
             # Cannot split safely; skip tuning
             return {}
-        if self._partition_active() and runt.feature_selection.enabled:
+        if self._partition_active() and (runt.feature_selection.enabled or self.cfg.marker_selection.method == 'tree_importance'):
             from omiclass.train.cv_engine import inner_select_recipe
             _, params, _, _ = inner_select_recipe(model_builder=base_builder, Xtr=X, ytr=y,
                 tune_space=space, tune_iter=self._tune_iterations(), tune_scoring=runt.scoring,
@@ -148,12 +170,12 @@ class Trainer:
                 n_iter=int(runt.bayesian_iterations),
                 scoring=str(getattr(getattr(runt, "tuning", None), "scoring_override", None) or runt.scoring),
                 cv=inner,
-                n_jobs=1, # avoid nested parallelism
+                n_jobs=jobs(runt.n_jobs), # Search owns this allocation
                 random_state=int(runt.random_state),
                 refit=False,
                 verbose=0
             )
-            search.fit(X, y, **(fit_kwargs or {}))
+            fit_search(search, X, y, **(fit_kwargs or {}))
             return search.best_params_
         except Exception as e:
             raise TuningError(f"Tuning failed for {key}: {e}") from e
@@ -313,19 +335,38 @@ class Trainer:
             cv=cv, seed=seed, ensemble=ensemble, fit_kwargs=fit_kwargs,
         )
 
-    def _save_model(self, model, filename: str) -> Path:
+    def _save_model(self, model, filename: str, model_key=None) -> Path:
         export_model = unwrap_for_export(model)
         path = (self.artifacts_dir / filename).resolve()
         path.parent.mkdir(parents=True, exist_ok=True)
         if self.cfg.marker_selection.method == "pairs":
             export_model._omiclass_pair_features = True
-        joblib.dump(export_model, path)
+        from omiclass.utils.artifacts import durable_dump
+        durable_dump(export_model, path, final=True)
+        if self.cfg.marker_selection.method == 'tree_importance':
+            self._save_tree_artifacts(export_model, model_key or path.stem)
         if self.cfg.marker_selection.method == "pairs":
             from omiclass.features.pairs import fitted_pair_selectors
             for member, selector in enumerate(fitted_pair_selectors(export_model)):
                 selector.selection_report_.to_csv(
                     path.with_name(f"{path.stem}.pairs_{member}.csv"), index=False)
         return path
+
+    def _save_tree_artifacts(self, model, model_key):
+        from omiclass.features.tree_importance import fitted_tree_selectors
+        out = self.artifacts_dir / 'tree_importance' / model_key
+        out.mkdir(parents=True, exist_ok=True)
+        provenance = dict(model=model_key, run_artifacts=str(self.artifacts_dir.resolve()),
+                          run_seed=int(self.cfg.runtime.random_state))
+        final = [dict(**provenance, member=i, provenance='final_full_development', **s.selection_artifact())
+                 for i, s in enumerate(fitted_tree_selectors(model))]
+        (out / 'final.json').write_text(json.dumps(final, indent=2, default=str))
+        cv = self.cv_results.get(model_key)
+        if cv is not None:
+            folds = [dict(**provenance, outer_fold=m['fold'], provenance='outer_training',
+                          inner_best_score=m.get('fs_best_score'), inner_scoring=m.get('fs_scoring'),
+                          members=m.get('tree_selection', [])) for m in cv.per_fold_metrics]
+            (out / 'folds.json').write_text(json.dumps(folds, indent=2, default=str))
 
     def _candidate_setup(self, key, X, y, model_conf=None):
         """Shared native candidate recipe, also used inside stacking partitions."""
@@ -345,21 +386,22 @@ class Trainer:
                 raw['class_weight'] = 'balanced'
         init_params, fit_kwargs = split_init_and_fit_kwargs(key, raw)
         if 'xgboost' in key:
-            init_params.update(random_state=int(r.random_state), seed=int(r.random_state), n_jobs=1, nthread=1)
+            init_params.update(random_state=int(r.random_state), seed=int(r.random_state), n_jobs=jobs(r.n_jobs), nthread=jobs(r.n_jobs))
         elif 'light_gbm' in key:
             init_params.update(random_state=int(r.random_state), seed=int(r.random_state),
                 feature_fraction_seed=int(r.random_state), bagging_seed=int(r.random_state),
                 data_random_seed=int(r.random_state), drop_seed=int(r.random_state),
-                deterministic=True, force_col_wise=True, n_jobs=1)
+                deterministic=True, force_col_wise=True, n_jobs=jobs(r.n_jobs))
         fit_kwargs.pop('early_stopping_rounds', None)
         fit_kwargs.pop('early_stopping', None)
 
         def builder():
-            estimator = get_builder(key, random_state=int(r.random_state),
-                n_jobs=int(r.n_jobs), override_params=init_params)()
-            if not is_rf and 'n_jobs' in estimator.get_params(deep=False):
-                estimator.set_params(n_jobs=1)
-            return estimator
+            budget = jobs(r.n_jobs)
+            params = dict(init_params, n_jobs=budget)
+            if 'xgboost' in key:
+                params['nthread'] = budget
+            return get_builder(key, random_state=int(r.random_state),
+                n_jobs=budget, override_params=params)()
 
         if is_rf:
             prefix = '' if key in ('plain_random_forest', 'weighted_random_forest') else 'rf__'
@@ -372,6 +414,13 @@ class Trainer:
                 self._reduction_fit_kwargs(fit_kwargs), getattr(model_conf, 'calibration', None))
 
     def _fit_stacking_bases(self, X, y):
+        """Reuse only an identical training-only family-selection procedure."""
+        payload = (scientific(self.cfg), X, y, scientific(self.preprocessor, X.index))
+        with scope(stage='stacking_base_selection', samples=len(X)):
+            return Store('stacking-bases').compute(payload,
+                lambda: self._fit_stacking_bases_uncached(X, y))
+
+    def _fit_stacking_bases_uncached(self, X, y):
         """Select/refit the original three base families using this fit's labels."""
         r = self.cfg.runtime
         scoring = str(getattr(r.tuning, 'scoring_override', None) or r.scoring)
@@ -400,6 +449,8 @@ class Trainer:
                         score = selection_summary(cvres.per_fold_metrics, scoring)
                     rows.append(dict(model=key, status='ok', **score))
                 except Exception as error:
+                    traceback.print_exc()
+                    emit('candidate_failed', candidate=key, traceback=traceback.format_exc())
                     failures[key] = f'{type(error).__name__}: {error}'
             if not rows:
                 raise ValueError(f"No completed stacking candidates for {family}: {failures}")
@@ -419,8 +470,14 @@ class Trainer:
                     estimators.append((family, estimator))
                     details[family] = dict(selected_key=key, fit_ids=X.index.tolist(),
                         best_params=params, candidate_scores=rows, failures=failures)
+                    if self.cfg.marker_selection.method == 'tree_importance':
+                        from omiclass.features.tree_importance import fitted_tree_selectors
+                        details[family]['tree_selection'] = [s.selection_artifact()
+                            for s in fitted_tree_selectors(estimator)]
                     break
                 except Exception as error:
+                    traceback.print_exc()
+                    emit('candidate_failed', candidate=key, traceback=traceback.format_exc())
                     failures[key] = f'{type(error).__name__}: {error}'
             else:
                 raise ValueError(f"No fitted stacking candidates for {family}: {failures}")
@@ -624,7 +681,7 @@ class Trainer:
         )
 
         # Save final model
-        saved_path = self._save_model(final_model, filename_for_artifact)
+        saved_path = self._save_model(final_model, filename_for_artifact, model_key=key)
         self.final_models[key] = final_model  # optional in-memory handle
         self._write_bulkformer_reduction_artifacts(final_model, cvres, key)
 
@@ -760,7 +817,7 @@ class Trainer:
         )
 
         # Save final model
-        saved_path = self._save_model(final_model, filename_for_artifact)
+        saved_path = self._save_model(final_model, filename_for_artifact, model_key=key)
         self.final_models[key] = final_model 
         self._write_bulkformer_reduction_artifacts(final_model, cvres, key)
 
@@ -828,7 +885,7 @@ class Trainer:
             meta_builder=meta_builder,
             fit_bases=self._fit_stacking_bases,
             passthrough=bool(stack_cfg.passthrough),
-            passthrough_preprocessor=getattr(self, 'preprocessor', None),
+            passthrough_preprocessor=self._stack_preprocessor(),
         )
 
         self.cv_results[key] = stack_cvres
@@ -859,15 +916,16 @@ class Trainer:
             xgb_key=xgb_key,
             lgbm_key=lgbm_key,
         )()
-        if getattr(self, 'preprocessor', None) is not None and final_stack.passthrough:
+        stack_preprocessor = self._stack_preprocessor()
+        if stack_preprocessor is not None and final_stack.passthrough:
             from sklearn.base import clone
-            final_stack.passthrough_preprocessor_ = clone(self.preprocessor).fit(X, y)
+            final_stack.passthrough_preprocessor_ = clone(stack_preprocessor).fit(X, y)
         # Each base receives its own fitted schema. RF consensus must never
         # truncate the common input needed by the other bases or passthrough.
         final_stack.fit_honest(X, y, Z_oof=pd.DataFrame(_Z_oof, index=X.index,
             columns=stack_cvres.stacking_probability_columns))
 
-        saved_path = self._save_model(final_stack, filename_for_artifact)
+        saved_path = self._save_model(final_stack, filename_for_artifact, model_key=key)
         self.final_models[key] = final_stack
         scope = dict(outer_folds=stack_cvres.per_fold_metrics,
             final_oof_scopes=stack_cvres.stacking_final_oof_scopes,
@@ -875,8 +933,9 @@ class Trainer:
             probability_columns=final_stack.probability_columns_,
             meta_feature_columns=final_stack.meta_feature_columns_,
             input_features=list(final_stack.feature_names_in_))
+        from omiclass.utils.artifacts import pack_provenance
         (self.artifacts_dir / 'stacking_fit_scope.json').write_text(
-            json.dumps(scope, indent=2, default=str), encoding='utf-8')
+            json.dumps(pack_provenance(scope), indent=2, default=str), encoding='utf-8')
 
         # Report
         class_name_map = _build_class_name_map(y, self.cfg)
@@ -909,8 +968,54 @@ class Trainer:
     def run(self, X: pd.DataFrame, y: pd.Series) -> TrainSummary:
         if self.cfg.classification.active:
             from omiclass.train.classification import run_comparison
-            return run_comparison(self, X, y)
-        return self._run_omiclass(X, y)
+            result = run_comparison(self, X, y)
+        else:
+            result = self._run_omiclass(X, y)
+        if self.cfg.marker_selection.method == 'tree_importance':
+            from omiclass.features.tree_importance import fitted_tree_selectors
+            result.metrics['marker_selection_method'] = 'tree_importance'
+            counts = {key: len(set(g for s in fitted_tree_selectors(model) for g in s.selected_features_))
+                      for key, model in self.final_models.items()}
+            result.metrics['selected_feature_count'] = result.metrics.model.map(counts)
+        return result
+
+    def _candidate_checkpoint(self, key, filename, X, y, calculate):
+        """A complete candidate checkpoint includes its genuine OOF arrays."""
+        if Store('candidates', checkpoint=True).root is None:
+            with scope(stage='candidate', candidate=key):
+                return calculate()
+        payload = (key, scientific(self.cfg), X, y, scientific(self.preprocessor, X.index))
+        computed = [False]
+        def run():
+            computed[0] = True
+            row, path = calculate()
+            report = self.artifacts_dir.parent / 'reports' / (key + '.report.json')
+            stacking_scope = self.artifacts_dir / 'stacking_fit_scope.json'
+            return dict(row=row, model=self.final_models[key], cv=self.cv_results[key],
+                        report=json.loads(report.read_text()) if report.exists() else None,
+                        stacking_scope=json.loads(stacking_scope.read_text())
+                        if key == 'stacked_ensemble' and stacking_scope.exists() else None)
+        with scope(stage='candidate', candidate=key):
+            result = Store('candidates', checkpoint=True).compute(payload, run)
+        if computed[0]:
+            return result['row'], self.artifacts_dir / filename
+        self.cv_results[key] = result['cv']
+        self.final_models[key] = result['model']
+        path = self._save_model(result['model'], filename, model_key=key)
+        if self.cfg.runtime.feature_selection.enabled and key != 'stacked_ensemble':
+            self._save_genesets_from_cvres(key, result['cv'], self.cfg.runtime.feature_selection)
+        self._write_bulkformer_reduction_artifacts(result['model'], result['cv'], key)
+        if result.get('stacking_scope') is not None:
+            (self.artifacts_dir / 'stacking_fit_scope.json').write_text(
+                json.dumps(result['stacking_scope'], indent=2, default=str), encoding='utf-8')
+        if result['report'] is not None:
+            report = dict(result['report'])
+            report['run'] = dict(report['run'], path=str(self.artifacts_dir.parent))
+            destination = self.artifacts_dir.parent / 'reports' / (key + '.report.json')
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(json.dumps(report, default=str))
+        emit('candidate_resumed', candidate=key)
+        return result['row'], path
 
     def _run_omiclass(self, X: pd.DataFrame, y: pd.Series) -> TrainSummary:
         # Reusing a Trainer must not retain completed state from an earlier run.
@@ -951,20 +1056,24 @@ class Trainer:
         i = 1
         for key, fname in variants:
             try:
-                row, p = self.run_rf_variant(key, X, y, filename_for_artifact=fname)
+                row, p = self._candidate_checkpoint(key, fname, X, y,
+                    lambda: self.run_rf_variant(key, X, y, filename_for_artifact=fname))
                 i += 1
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
                 paths[key] = p
             except Exception as e:
+                traceback.print_exc()
+                emit('candidate_failed', candidate=key, traceback=traceback.format_exc())
                 self._failed_keys.add(key)
                 rows.append(_failed_row(key, e))
 
         #--- LightGBM ---
         if "light_gbm" in selected_model_keys:
             try:
-                row, p = self.run_boosting("light_gbm", X, y, filename_for_artifact=lgbm_file_name, model_conf=self.cfg.models.light_gbm)
+                row, p = self._candidate_checkpoint('light_gbm', lgbm_file_name, X, y,
+                    lambda: self.run_boosting("light_gbm", X, y, filename_for_artifact=lgbm_file_name, model_conf=self.cfg.models.light_gbm))
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
@@ -975,13 +1084,9 @@ class Trainer:
                 rows.append(_failed_row("light_gbm", e))
         if "weighted_light_gbm" in selected_model_keys:
             try:
-                row, p = self.run_boosting(
-                    "weighted_light_gbm",
-                    X,
-                    y,
-                    filename_for_artifact=lgbm_cw_file_name,
-                    model_conf=self.cfg.models.light_gbm,
-                )
+                row, p = self._candidate_checkpoint('weighted_light_gbm', lgbm_cw_file_name, X, y,
+                    lambda: self.run_boosting('weighted_light_gbm', X, y,
+                        filename_for_artifact=lgbm_cw_file_name, model_conf=self.cfg.models.light_gbm))
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
@@ -994,7 +1099,8 @@ class Trainer:
         # --- XGBoost ---
         if "xgboost" in selected_model_keys:
             try:
-                row, p = self.run_boosting("xgboost", X, y, filename_for_artifact=xgboost_file_name, model_conf=self.cfg.models.xgboost)
+                row, p = self._candidate_checkpoint('xgboost', xgboost_file_name, X, y,
+                    lambda: self.run_boosting("xgboost", X, y, filename_for_artifact=xgboost_file_name, model_conf=self.cfg.models.xgboost))
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
@@ -1006,13 +1112,9 @@ class Trainer:
 
         if "weighted_xgboost" in selected_model_keys:
             try:
-                row, p = self.run_boosting(
-                    "weighted_xgboost",
-                    X,
-                    y,
-                    filename_for_artifact=xgb_cw_file_name,
-                    model_conf=self.cfg.models.xgboost,
-                )
+                row, p = self._candidate_checkpoint('weighted_xgboost', xgb_cw_file_name, X, y,
+                    lambda: self.run_boosting('weighted_xgboost', X, y,
+                        filename_for_artifact=xgb_cw_file_name, model_conf=self.cfg.models.xgboost))
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
@@ -1030,12 +1132,15 @@ class Trainer:
 
         if "stacked_ensemble" in selected_model_keys and have_rf and have_xgb and have_lgbm:
             try:
-                row, p = self.run_stacked("stacked_ensemble", X, y, filename_for_artifact=stacked_file_name, model_conf=self.cfg.models.stacked_ensemble)
+                row, p = self._candidate_checkpoint('stacked_ensemble', stacked_file_name, X, y,
+                    lambda: self.run_stacked("stacked_ensemble", X, y, filename_for_artifact=stacked_file_name, model_conf=self.cfg.models.stacked_ensemble))
                 row["status"] = "ok"
                 row["error"] = ""
                 rows.append(row)
                 paths["stacked_ensemble"] = p
             except Exception as e:
+                traceback.print_exc()
+                emit('candidate_failed', candidate='stacked_ensemble', traceback=traceback.format_exc())
                 rows.append(_failed_row("stacked_ensemble", e))
         elif "stacked_ensemble" in selected_model_keys:
             missing = []

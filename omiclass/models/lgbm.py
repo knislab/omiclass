@@ -30,7 +30,7 @@ def build_lgbm_plain(*, random_state: int, n_jobs: int, **cfg):
         drop_seed=random_state,
         deterministic=True,
         force_col_wise=True,
-        n_jobs=1,
+        n_jobs=n_jobs,
         verbosity=-1,   
         verbose=-1,
     )

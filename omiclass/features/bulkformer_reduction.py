@@ -136,6 +136,10 @@ class SupervisedEmbeddingSelector(BaseEstimator, TransformerMixin):
         return chosen
 
     def fit(self, X, y):
+        from omiclass.train.execution import fit_transform_state
+        return fit_transform_state(self, X, y, 'embedding-selection', self._fit_uncached)
+
+    def _fit_uncached(self, X, y):
         X = _frame(X)
         y = pd.Series(np.asarray(y), index=X.index)
         classes = sorted(pd.unique(y), key=str)
@@ -213,6 +217,10 @@ class EmbeddingRepresentation(BaseEstimator, TransformerMixin):
         self.extraction_signature = extraction_signature
 
     def fit(self, X, y=None):
+        from omiclass.train.execution import fit_transform_state
+        return fit_transform_state(self, X, y, 'embedding-representation', self._fit_uncached)
+
+    def _fit_uncached(self, X, y=None):
         X = _frame(X)
         self.feature_names_in_, self.n_features_in_ = np.asarray(X.columns, dtype=object), X.shape[1]
         self.extraction_signature_ = dict(self.extraction_signature or {})

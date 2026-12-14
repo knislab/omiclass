@@ -7,11 +7,8 @@ def file_identity(path):
     path = Path(path).expanduser().resolve()
     if not path.is_file():
         return dict(path=str(path), absent=True)
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
-            digest.update(block)
-    return dict(path=str(path), sha256=digest.hexdigest())
+    from omiclass.utils.artifacts import cached_checksum
+    return dict(path=str(path), sha256=cached_checksum(path))
 
 
 def source_identity(root, *, vendor=False):

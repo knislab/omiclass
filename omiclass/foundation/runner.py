@@ -18,6 +18,7 @@ from omiclass.foundation.io import save_frame, write_json
 from omiclass.pipeline.runner_result import PipelineRunResult
 from omiclass.utils.splits import holdout_split
 from omiclass.train.selection import rank_candidates
+from omiclass.utils.artifacts import checksum, durable_dump
 
 
 def _metadata(cfg):
@@ -186,7 +187,8 @@ def _verify_bundle(saved):
         raise ValueError('Saved foundation models/configuration lack checksums')
     for name, expected in manifest['artifact_sha256'].items():
         path = (saved / name).resolve()
-        if not path.is_relative_to(saved) or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        from omiclass.utils.artifacts import checksum
+        if not path.is_relative_to(saved) or checksum(path) != expected:
             raise ValueError('Saved foundation artifact changed or escapes its run')
     return manifest
 
@@ -270,7 +272,11 @@ def run_foundation(expression_file, cfg):
     if _resource_digests(cfg) != encoder_assets:
         raise ValueError('Encoder assets changed during training extraction')
     X = extracted.features.loc[train+test]
-    save_frame(out / 'extraction/features.npz', extracted.features)
+    if getattr(extracted, 'shared_payload', None):
+        from omiclass.foundation.io import save_shared_frame
+        save_shared_frame(out / 'extraction/features.npz', extracted.shared_payload)
+    else:
+        save_frame(out / 'extraction/features.npz', extracted.features)
     comparison = None
     if cfg.foundation.classifiers is not None:
         from omiclass.foundation.multiclassifier import fit_comparison
@@ -290,6 +296,7 @@ def run_foundation(expression_file, cfg):
     model_dir = out / 'models'
     model_dir.mkdir()
     artifacts, paths, evaluations, prediction_frames, payloads = {}, {}, [], [], {}
+    export_verification = {}
     # Persist the winner before any held-out prediction or metric is read.
     if comparison is not None:
         write_json(out / 'selection.json', dict(selected_model=selected,
@@ -298,10 +305,14 @@ def run_foundation(expression_file, cfg):
             selection_score=float(ranked.iloc[0]['selection_score_mean'])))
     for name, model in models.items():
         path = model_dir / f'{name}.joblib'
-        joblib.dump(model, path)
+        from omiclass.utils.artifacts import durable_dump
+        durable_dump(model, path, final=True)
         paths[name] = str(path.relative_to(out))
         artifacts[name] = path
         predicted, p = _probabilities(model, X, extracted.token_cache, test, len(classes))
+        if extracted.token_cache is None:
+            from omiclass.train.lifecycle import certify_export
+            export_verification[name] = certify_export(path, X.loc[test], model)
         payloads[name] = dict(y_pred=predicted, y_proba=p)
         evaluations.append(dict(model=name, **_evaluation(y.loc[test], predicted, p, classes,
                                                         canonical=comparison is not None)))
@@ -309,6 +320,7 @@ def run_foundation(expression_file, cfg):
     board.to_csv(out / 'leaderboard.csv', index=False)
     pd.DataFrame(evaluations).to_csv(out / 'test_metrics.csv', index=False)
     pd.concat(prediction_frames, ignore_index=True).to_csv(out / 'holdout_predictions.csv', index=False)
+    write_json(out/'export_verification.json', export_verification)
     if comparison is not None:
         from omiclass.foundation.reporting import write_comparison_reports
         comparison['fold_metrics'].to_csv(out / 'cv_metrics.csv', index=False)
@@ -336,7 +348,7 @@ def run_foundation(expression_file, cfg):
             if cfg.foundation.pooling in {'max', 'median'} or (extraction.backend_name(cfg) == 'cellfm' and cfg.cellfm.num_views not in {1, 20})
             else 'saved manuscript protocol'),
         correction_transductive=cfg.foundation.correction != 'none',
-        artifact_sha256={name: hashlib.sha256((out/name).read_bytes()).hexdigest() for name in signed})
+        artifact_sha256={name: checksum(out/name) for name in signed})
     if comparison is not None:
         manifest.update(classifiers=cfg.foundation.classifiers,
             model_classifiers=comparison['model_classifiers'],

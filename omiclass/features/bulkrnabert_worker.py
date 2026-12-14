@@ -14,6 +14,19 @@ def encoder_random_key(jax, seed=None):
     return jax.random.PRNGKey(0 if seed is None else int(seed))
 
 
+def require_requested_backend(jax, requested):
+    """Fail before reading weights if a GPU request cannot be fulfilled."""
+    if requested == 'gpu':
+        from jaxlib import xla_extension
+        if not hasattr(xla_extension, 'GpuAllocatorConfig'):
+            raise RuntimeError('BulkRNABERT requires a CUDA-enabled jaxlib build; '
+                'installed jaxlib is CPU-only. Use the isolated BulkRNABERT CUDA runtime; '
+                'CPU fallback is disabled.')
+        devices = jax.devices('gpu')
+        if not devices or any(device.platform != 'gpu' for device in devices):
+            raise RuntimeError('BulkRNABERT GPU was requested but CUDA devices are unavailable; CPU fallback is disabled')
+
+
 def tokenize_values(values, *, input_scale, config, tokenizer, preprocess):
     """Keep official log preprocessing and tokenizer max normalization separate."""
     import numpy as np
@@ -63,6 +76,7 @@ def main():
     import haiku as hk
     import jax
     import jax.numpy as jnp
+    require_requested_backend(jax, args.device)
     from multiomics_open_research.bulk_rna_bert.pretrained import get_bulkrnabert_pretrained_model
     from multiomics_open_research.common.preprocess import preprocess_omic
 
@@ -133,6 +147,7 @@ def main():
                 'seed_source': 'fixed JAX PRNGKey(0)' if args.seed is None else 'worker --seed',
                 'input_scale': args.input_scale, 'max_normalization': 'official tokenizer, once',
                 'jax': jax.__version__, 'haiku': hk.__version__, 'numpy': np.__version__,
+                'python_executable': sys.executable,
                 'devices': [str(d) for d in jax.devices()]}
     if args.token_dir is not None:
         schema = dict(version=1, backend='bulkrnabert', token_count=config.n_genes,

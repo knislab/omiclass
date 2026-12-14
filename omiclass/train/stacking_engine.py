@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from contextlib import nullcontext
 
 import numpy as np
 import pandas as pd
@@ -15,22 +16,35 @@ from omiclass.train.cv_engine import (
     calibrate_within_training, _align_proba_to_canonical, _safe_prob_metrics,
 )
 from omiclass.train.selection import fold_selection_score
+from omiclass.train.execution import jobs, scope, worker_region, current_context
 
 
-def stacking_oof(*, X, y, fit_bases, splits, seed):
+def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1):
     """Fit the entire base-selection procedure without each predicted row."""
     cv = require_stratified_cv(y, splits, seed, context="Stacking base OOF")
     classes = np.unique(y)
     Z = None
     scopes = []
     names = None
-    for tr, va in cv.split(X, y):
-        estimators, details = fit_bases(X.iloc[tr], y.iloc[tr])
-        current_names = [name for name, _ in estimators]
+    partitions = list(cv.split(X, y))
+    budget, inherited = jobs(n_jobs), current_context()
+    def block_for(number, tr, va):
+        with scope(**dict(inherited, stage='stacking_oof', stacking_oof_fold=number)):
+            with (worker_region(max(1, budget // min(budget, len(partitions)))) if budget > 1 else nullcontext()):
+                estimators, details = fit_bases(X.iloc[tr], y.iloc[tr])
+                block = aligned_base_probabilities(estimators, X.iloc[va], classes)
+                return [name for name, _ in estimators], block, details
+    if budget > 1:
+        from joblib import Parallel, delayed, parallel_config
+        with parallel_config(backend='loky', inner_max_num_threads=1):
+            results = Parallel(n_jobs=min(budget, len(partitions)))(
+                delayed(block_for)(number, tr, va) for number, (tr, va) in enumerate(partitions, 1))
+    else:
+        results = [block_for(number, tr, va) for number, (tr, va) in enumerate(partitions, 1)]
+    for (tr, va), (current_names, block, details) in zip(partitions, results):
         if names is not None and names != current_names:
             raise CVError("Stack base family/order changed between OOF folds")
         names = current_names
-        block = aligned_base_probabilities(estimators, X.iloc[va], classes)
         if Z is None:
             Z = pd.DataFrame(np.nan, index=X.index, columns=block.columns)
         Z.iloc[va] = block.to_numpy()
@@ -107,7 +121,13 @@ def train_oof_stacker(
     predictions = np.empty(len(y), dtype=np.asarray(y).dtype)
     probabilities = np.full((len(y), len(canonical)), np.nan)
     metrics = []
-    for fold, (tr, va) in enumerate(outer.split(X, y), 1):
+    partitions = list(enumerate(outer.split(X, y), 1))
+    budget, inherited = jobs(n_jobs), current_context()
+    def outer_fold(fold, tr, va):
+        with scope(**dict(inherited, stage='stacking_outer_cv', stacking_outer_fold=fold)):
+            with worker_region(max(1, budget // min(budget, len(partitions)))):
+                return calculate(fold, tr, va)
+    def calculate(fold, tr, va):
         Xtr, ytr = X.iloc[tr], y.iloc[tr]
         Ztr, scopes = stacking_oof(X=Xtr, y=ytr, fit_bases=fit_bases,
                                    splits=outer_splits, seed=seed)
@@ -119,7 +139,6 @@ def train_oof_stacker(
         stack.fit_honest(Xtr, ytr, Ztr)
         pred = stack.predict(X.iloc[va])
         proba = _align_proba_to_canonical(stack.predict_proba(X.iloc[va]), stack.classes_, canonical)
-        predictions[va], probabilities[va] = pred, proba
         row = dict(fold=fold, f1_macro=float(f1_score(y.iloc[va], pred, average='macro')),
             accuracy=float(accuracy_score(y.iloc[va], pred)),
             train_ids=Xtr.index.tolist(), validation_ids=X.index[va].tolist(),
@@ -127,11 +146,29 @@ def train_oof_stacker(
             probability_columns=list(stack.probability_columns_),
             meta_feature_columns=list(stack.meta_feature_columns_),
             passthrough=bool(passthrough))
+        from omiclass.features.tree_importance import fitted_tree_selectors
+        selectors = fitted_tree_selectors(stack)
+        if selectors:
+            selected = list(dict.fromkeys(g for s in selectors for g in s.selected_features_))
+            row.update(marker_selection_method='tree_importance', n_features=len(selected),
+                selected_features=selected,
+                tree_selection=[dict(member=i, **s.selection_artifact()) for i, s in enumerate(selectors)])
         row.update(_safe_prob_metrics(y.iloc[va].to_numpy(), proba, canonical))
         row['selection_score'] = fold_selection_score(tune_scoring, stack, X.iloc[va], y.iloc[va], row)
+        return pred, proba, row
+
+    if budget > 1:
+        from joblib import Parallel, delayed, parallel_config
+        with parallel_config(backend='loky', inner_max_num_threads=1):
+            results = Parallel(n_jobs=min(budget, len(partitions)))(
+                delayed(outer_fold)(fold, tr, va) for fold, (tr, va) in partitions)
+    else:
+        results = [outer_fold(fold, tr, va) for fold, (tr, va) in partitions]
+    for (_, (_, va)), (pred, proba, row) in zip(partitions, results):
+        predictions[va], probabilities[va] = pred, proba
         metrics.append(row)
 
-    Z_final, final_scopes = stacking_oof(X=X, y=y, fit_bases=fit_bases, splits=outer_splits, seed=seed)
+    Z_final, final_scopes = stacking_oof(X=X, y=y, fit_bases=fit_bases, splits=outer_splits, seed=seed, n_jobs=n_jobs)
     result = CVResult(oof_true=y.to_numpy(), oof_pred=predictions, oof_proba=probabilities,
                       per_fold_metrics=metrics, fold_recipes=[], classes=canonical)
     result.stacking_final_oof_scopes = final_scopes

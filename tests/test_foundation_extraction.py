@@ -86,14 +86,16 @@ def test_token_worker_isolated_and_explicit_log_scale(tmp_path,monkeypatch):
     out=tmp_path/'out';out.mkdir()
     def run(cmd,**kw):
         seen.append((cmd,kw))
-        np.savez(out/'worker-output.npz',embeddings=np.ones((2,256),np.float32),sample_ids=np.array(['a','b']),metadata='{}')
+        np.savez(Path(cmd[cmd.index('--output')+1]),embeddings=np.ones((2,256),np.float32),sample_ids=np.array(['a','b']),metadata='{}')
     monkeypatch.setattr(extraction.subprocess,'run',run)
     result=extraction.extract_bert(frame,config,out,True)
     cmd,options=seen[0]
     assert cmd[cmd.index('--input-scale')+1]=='log10_tpm'
     assert cmd[cmd.index('--token-dir')+1]==str(out/'tokens')
     assert 'PYTHONPATH' not in options['env']
-    assert options['env']['JAX_COMPILATION_CACHE_DIR'].startswith(str(out))
+    assert not options['env']['JAX_COMPILATION_CACHE_DIR'].startswith(str(out))
+    assert not Path(options['env']['JAX_COMPILATION_CACHE_DIR']).parent.exists()
+    assert not Path(cmd[cmd.index('--input')+1]).exists()
     assert result.features.shape==(2,256)
 
 

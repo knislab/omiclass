@@ -1,12 +1,29 @@
 """Fitted state for existing preprocessing and limma marker selection."""
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 
 from omiclass.utils.pipeline import maybe_log1p_expression
+
+
+def load_training_counts(path, genes, train_ids):
+    """Align independently supplied measured counts to training IDs only.
+
+    No held-out count columns are required, inspected or fitted. The feature
+    schema is fixed by measured assay availability before supervised selection.
+    """
+    from omiclass.utils.io import load_matrix
+    counts = load_matrix(path)
+    if set(genes) - set(counts.index) or set(train_ids) - set(counts.columns):
+        raise ValueError('DE count source lacks required genes or training samples')
+    counts = counts.loc[list(genes), list(train_ids)].copy()
+    values = counts.to_numpy(dtype=float)
+    if (not np.isfinite(values).all() or (values < 0).any()
+            or (values % 1).any() or (values.sum(axis=0) <= 0).any()):
+        raise ValueError('DE count source must contain finite nonnegative integer counts and nonempty training libraries')
+    return counts
 
 
 class TrainingPreprocessor(BaseEstimator, TransformerMixin):
@@ -23,11 +40,20 @@ class TrainingPreprocessor(BaseEstimator, TransformerMixin):
         self.reference = reference
         self.work_dir = work_dir
 
+    def __sklearn_clone__(self):
+        # Fit reads these immutable inputs through local selections/copies.
+        # sklearn's default clone would copy the entire cohort for every trial.
+        values = self.get_params(deep=False).copy()
+        values['cfg'] = self.cfg.model_copy(deep=True)
+        return type(self)(**values)
+
     def __getstate__(self):
         state = self.__dict__.copy()
-        # Raw training values/covariates are fit-time inputs, never deployment state.
-        state['raw_expression'] = None
-        state['metadata'] = None
+        # Unfitted clones need their inputs when transported to a CV process.
+        # Fitted deployment transforms retain only learned state.
+        if hasattr(self, 'fit_ids_'):
+            state['raw_expression'] = None
+            state['metadata'] = None
         return state
 
     def _cptac_fit(self, X):
@@ -56,6 +82,19 @@ class TrainingPreprocessor(BaseEstimator, TransformerMixin):
         return values
 
     def fit(self, X, y=None):
+        from omiclass.train.execution import Store, key_for, scientific, scope
+        def calculate():
+            self._fit_uncached(X, y)
+            return {k: v for k, v in vars(self).items() if k.endswith('_')}
+        store = Store('preprocessing')
+        if store.root is None:
+            return self._fit_uncached(X, y)
+        with scope(stage='preprocessing', samples=len(X), de=bool(self.de)):
+            state = store.obtain(key_for(scientific(self, X.index), X, y), calculate)
+        self.__dict__.update(state)
+        return self
+
+    def _fit_uncached(self, X, y=None):
         if not isinstance(X, pd.DataFrame) or not X.index.is_unique:
             raise ValueError('Preprocessing requires a DataFrame with unique sample IDs')
         self.fit_ids_ = X.index.tolist()
@@ -101,7 +140,8 @@ class TrainingPreprocessor(BaseEstimator, TransformerMixin):
             root = Path(self.work_dir) if self.work_dir else None
             if root is not None:
                 root.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(prefix='de-fit-', dir=root) as directory:
+            from omiclass.utils.scratch import fitting_directory
+            with fitting_directory(prefix='de-fit-', fallback=root) as directory:
                 runner = LimmaVoomRunner(self.cfg.de, self.cfg)
                 common = dict(meta_df=meta, output_dir=directory, design_col='cluster',
                     covariates=self.covariates, surface_markers=self.cfg.surface_markers.enabled,

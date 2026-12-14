@@ -8,7 +8,7 @@ from sklearn.utils.metaestimators import available_if
 class PartitionClassifier(ClassifierMixin, BaseEstimator):
     def __init__(self, estimator, preprocessor=None, feature_cfg=None,
                  subset_fraction=None, seed=80, inner_cv=3, rank_space=None,
-                 rank_iterations=0, scoring='f1_macro'):
+                 rank_iterations=0, scoring='f1_macro', selector=None, progress_context=None):
         self.estimator = estimator
         self.preprocessor = preprocessor
         self.feature_cfg = feature_cfg
@@ -18,8 +18,34 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
         self.rank_space = rank_space
         self.rank_iterations = rank_iterations
         self.scoring = scoring
+        self.selector = selector
+        self.progress_context = progress_context
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        if hasattr(self, 'estimator_') and self.preprocessor is not None:
+            prototype = clone(self.preprocessor)
+            if hasattr(prototype, 'raw_expression'):
+                prototype.raw_expression = None
+                prototype.metadata = None
+            state['preprocessor'] = prototype
+        return state
 
     def fit(self, X, y, **fit_kwargs):
+        from omiclass.train.execution import scope
+        context = getattr(self, 'progress_context', None)
+        if context:
+            import json
+            from pathlib import Path
+            state = json.loads(Path(context['path']).read_text())
+            fold = next((i for i, ids in enumerate(context['folds'], 1) if ids == X.index.tolist()), 'refit')
+            with scope(**dict(context['context'], stage='model_fit', inner_fold=fold,
+                             bayesian_iteration=state['iteration'], bayesian_iterations=state['total'])):
+                return self._fit_uncached(X, y, **fit_kwargs)
+        with scope(stage='model_fit', samples=len(X)):
+            return self._fit_uncached(X, y, **fit_kwargs)
+
+    def _fit_uncached(self, X, y, **fit_kwargs):
         from omiclass.train.cv_engine import _safe_stratified_kfold, _feature_rank_by_importance, _candidate_feature_sizes
         self.fit_ids_ = X.index.tolist()
         y = pd.Series(np.asarray(y), index=X.index)
@@ -27,6 +53,11 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
         self.n_features_in_ = X.shape[1]
         self.preprocessor_ = clone(self.preprocessor) if self.preprocessor is not None else None
         current = self.preprocessor_.fit_transform(X, y) if self.preprocessor_ is not None else X
+        self.selector_ = clone(self.selector) if self.selector is not None else None
+        if self.selector_ is not None:
+            if self.subset_fraction is not None:
+                raise ValueError('tree_importance cannot be chained with downstream importance ranking')
+            current = self.selector_.fit_transform(current, y)
         self.selected_features_ = list(current.columns)
         if self.subset_fraction is not None and self.feature_cfg is not None:
             cv = _safe_stratified_kfold(y, self.inner_cv, self.seed)
@@ -42,7 +73,8 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
                         {'estimator__' + key: value for key, value in self.rank_space.items()},
                         n_iter=self.rank_iterations, scoring=self.scoring, cv=cv, n_jobs=1,
                         random_state=self.seed, refit=False, error_score='raise')
-                    search.fit(X, y, **fit_kwargs)
+                    from omiclass.train.execution import fit_search
+                    fit_search(search, X, y, **fit_kwargs)
                     rank_estimator.set_params(**{key.removeprefix('estimator__'): value
                                                  for key, value in search.best_params_.items()})
                 ranking = _feature_rank_by_importance(lambda: clone(rank_estimator), current, y, {},
@@ -60,6 +92,8 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
 
     def prepare(self, X):
         current = self.preprocessor_.transform(X) if self.preprocessor_ is not None else X
+        if getattr(self, 'selector_', None) is not None:
+            current = self.selector_.transform(current)
         return current.loc[:, self.selected_features_]
 
     def predict(self, X):

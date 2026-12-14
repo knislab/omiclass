@@ -68,6 +68,13 @@ def create_runtime_options_from_path_conf_kwargs(
     project_out_dir = Path(cfg.project.out_dir)
     embeddings_enabled = embedding_enabled(cfg)
 
+    if cfg.marker_selection.method == 'tree_importance':
+        if kwargs.get('run_de'):
+            raise ValueError('tree_importance is independent of DE; run_de must be false')
+        if kwargs.get('gene_path') or kwargs.get('geneset_path'):
+            raise ValueError('tree_importance requires expression without a preselected geneset')
+        run_de = False
+
     if cfg.marker_selection.method == "pairs":
         if is_raw_count:
             raise ValueError("pairs requires consistently normalized expression, e.g. TPM; normalize counts independently per sample first")
@@ -82,7 +89,7 @@ def create_runtime_options_from_path_conf_kwargs(
         )
 
     if cfg.batch_correction.algorithm in {"frozen_quantile", "reference_ruv", "fsva_exact"}:
-        if cfg.classification.active and kwargs.get('run_de'):
+        if cfg.marker_selection.method == 'de' and cfg.classification.active and kwargs.get('run_de'):
             raise ValueError("Within-pipeline DE with frozen references is unsupported")
         if is_raw_count:
             raise ValueError("Frozen reference preprocessing requires TPM or log1p(TPM) input")
@@ -110,6 +117,11 @@ def create_runtime_options_from_path_conf_kwargs(
             input_mode= "raw_counts"
         else:
             input_mode = "batch_correction"
+    elif run_de and cfg.de.training_counts_path is not None:
+        if is_raw_count:
+            raise ValueError('Separate DE training counts require explicitly normalized classifier expression (raw_count=False)')
+        mode = 'full' if run_batch else 'de-train'
+        input_mode = 'batch_correction' if run_batch else 'ready_for_training'
     elif run_de and run_batch:
         mode = "full"
         input_mode = "raw_counts"

@@ -18,6 +18,7 @@ class Extraction:
     features: pd.DataFrame
     metadata: dict
     token_cache: Path | None = None
+    shared_payload: dict | None = None
 
 
 LEGACY_INPUT_IDENTIFIERS = 'legacy_bulkrnabert_csv_v1'
@@ -66,6 +67,11 @@ def continuous_input(counts, cfg, *, legacy_cellfm_single_view=False):
     """Prepare exactly once, before optional cohort correction; no learned reduction."""
     backend = backend_name(cfg)
     if backend == "bulkformer":
+        if cfg.foundation.input_scale == "tpm":
+            from omiclass.features.bulkrnabert import validate_expression
+            # The existing continuous BulkFormer extractor consumes log1p(TPM).
+            # Preserve the source TPM denominator; never treat TPM as counts.
+            return np.log1p(validate_expression(counts))
         from omiclass.features.bulkformer import normalize_counts_to_log_tpm, load_bulkformer_gene_lengths
         return normalize_counts_to_log_tpm(counts, load_bulkformer_gene_lengths(cfg.bulkformer.gene_lengths_path))
     if backend == "cellfm":
@@ -103,6 +109,51 @@ def continuous_input(counts, cfg, *, legacy_cellfm_single_view=False):
 
 
 def correct_input(frame, cfg, out, metadata):
+    from omiclass.utils.artifacts import artifact_root, locked, checksum, atomic_json
+    root = artifact_root()
+    if root is None:
+        return _correct_input_uncached(frame, cfg, out, metadata)
+    import joblib
+    from omiclass.train.execution import source_identity, scientific
+    bc = cfg.batch_correction
+    columns = [bc.batch_column, *(bc.design_columns or [])]
+    meta = metadata.loc[frame.columns, columns]
+    key = joblib.hash((source_identity(), backend_name(cfg), frame, meta, scientific(bc)), hash_name='sha1')
+    directory = root / 'foundation-corrections' / key
+    with locked(directory.with_suffix('.lock')):
+        manifest = directory / 'complete.json'
+        if not manifest.is_file():
+            from uuid import uuid4
+            temporary = directory.with_name('.' + key + '-' + uuid4().hex)
+            temporary.mkdir(parents=True, exist_ok=False)
+            corrected = _correct_input_uncached(frame, cfg, temporary, metadata)
+            # The post-compatibility matrix is the one consumers actually use.
+            from omiclass.foundation.io import save_frame
+            save_frame(temporary / 'canonical.npz', corrected)
+            raw_csv=temporary/'limma/corrected.csv'
+            if backend_name(cfg)!='bulkrnabert' and raw_csv.is_file():
+                # The parsed canonical array contains the identical values.
+                # This new worker-exchange CSV has no later computational reader.
+                raw_csv.unlink()
+            from omiclass.utils.artifacts import deduplicate_tree
+            deduplicate_tree(temporary)
+            files = {str(p.relative_to(temporary)): checksum(p) for p in temporary.rglob('*') if p.is_file()}
+            atomic_json(temporary / 'complete.json', dict(files=files))
+            os.replace(temporary, directory)
+        document = json.loads((directory / 'complete.json').read_text())
+        handles = []
+        for name, sha in document['files'].items():
+            path = directory / name
+            if checksum(path) != sha:
+                raise ValueError('Shared correction artifact changed: ' + str(path))
+            handles.append(dict(format='omiclass-artifact-v1', path=str(path), sha256=sha, bytes=path.stat().st_size))
+        write_json(out / 'correction.shared_artifacts.json', dict(dependencies=handles))
+        from omiclass.foundation.io import load_frame
+        result = load_frame(directory / 'canonical.npz')
+        return result.loc[:, frame.columns]
+
+
+def _correct_input_uncached(frame, cfg, out, metadata):
     """Historical transductive cohort correction, intentionally retained for Step 2."""
     from omiclass.batch.limma_runner import LimmaRunner
     bc = cfg.batch_correction
@@ -190,17 +241,29 @@ class TokenObserver:
 
 
 def extract_bert(frame, cfg, out, tokens):
+    from omiclass.utils.scratch import fitting_directory
+    with fitting_directory(prefix='bert-exchange-') as directory:
+        return _extract_bert_worker(frame, cfg, directory, tokens, durable_out=out)
+
+
+def _extract_bert_worker(frame, cfg, out, tokens, *, durable_out):
     from omiclass.features import bulkrnabert_worker
     b = cfg.bulkrnabert
     np.savez(out / "worker-input.npz", tpm=frame.T.to_numpy(), sample_ids=np.asarray(frame.columns, dtype=str),
              gene_ids=np.asarray(frame.index, dtype=str))
-    cmd = [str(Path(b.python_executable).expanduser().resolve()), "-B", str(Path(bulkrnabert_worker.__file__).resolve()),
+    # Operational override is confined to this standalone encoder subprocess.
+    # Do not resolve a venv's Python symlink: its directory selects pyvenv.cfg.
+    interpreter = os.environ.get('OMICLASS_BULKRNABERT_PYTHON', str(b.python_executable))
+    interpreter = Path(interpreter).expanduser().absolute()
+    if os.environ.get('OMICLASS_BULKRNABERT_PYTHON') and (not interpreter.is_file() or not os.access(interpreter, os.X_OK)):
+        raise ValueError('BulkRNABERT Python executable is missing: ' + str(interpreter))
+    cmd = [str(interpreter), "-B", str(Path(bulkrnabert_worker.__file__).resolve()),
         "--root-dir", str(Path(b.root_dir).resolve()), "--checkpoint-directory", str(Path(b.checkpoint_directory).resolve()),
         "--model-name", b.model_name, "--input", str(out / "worker-input.npz"), "--output", str(out / "worker-output.npz"),
         "--batch-size", str(b.batch_size), "--device", b.device, "--input-scale", "log10_tpm"]
     if cfg.foundation.seed_policy == 'runtime_v1':
         cmd += ["--seed", str(cfg.runtime.random_state)]
-    token_cache = out / "tokens" if tokens else None
+    token_cache = durable_out / "tokens" if tokens else None
     if token_cache is not None:
         cmd += ["--token-dir", str(token_cache)]
     runtime = out / "runtime"
@@ -271,6 +334,9 @@ def _extract(counts, cfg, out, metadata=None, *, legacy_cellfm_single_view=False
             observer.finish(counts.columns)
     if result.features.index.has_duplicates or not np.isfinite(result.features.to_numpy()).all():
         raise ValueError("Invalid extracted sample embeddings")
+    if backend == 'bulkformer' and cfg.foundation.input_scale == 'tpm':
+        result.metadata.update(input_scale='tpm', continuous_input_scale='log1p_tpm',
+            normalization='log1p of supplied source-normalized TPM; source denominator retained')
     seed, source = encoder_seed(cfg)
     write_json(out / "extraction.json", dict(backend=backend, representation=cfg.foundation.representation,
         encoder_seed=seed, seed_source=source, configured_extraction_seed=cfg.foundation.extraction_seed,

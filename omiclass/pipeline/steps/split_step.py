@@ -47,3 +47,7 @@ class SplitStep:
                 raise ValueError('Reference fitting IDs must equal the classifier training partition')
         ctx.cache.update(split=split, split_json=path, labels=y, label_mapping=mapping,
                          raw_expression=frame.copy(), eligible_ids=eligible.tolist())
+        if ctx.opts.run_de and ctx.cfg.de.training_counts_path is not None:
+            from omiclass.train.preprocessing import load_training_counts
+            ctx.cache['raw_expression'] = load_training_counts(
+                ctx.cfg.de.training_counts_path, frame.index, split['train_index'])

@@ -203,6 +203,9 @@ class SurvivalPredictionCfg(BaseModel):
 
 # ---------- DE ----------
 class DECfg(BaseModel):
+    # Optional measured counts for training-only DE when classifier inputs are
+    # explicitly normalized (e.g. an external cohort has TPM but no counts).
+    training_counts_path: Optional[Path] = None
     covariates: Optional[List[str]] = None
     include_batch_correction: bool = False
     min_samples_frac: float = 0.5
@@ -719,8 +722,8 @@ class FoundationCfg(BaseModel):
             raise ValueError("Full tokens support the article MLP only; no token SVM/SMOTE/LR/Omiclass protocol")
         if self.representation == "tokens" and self.pooling != "mean":
             raise ValueError("Token representations do not take a pooled-vector aggregation")
-        if self.input_scale == "tpm" and backend != "bulkrnabert":
-            raise ValueError("TPM input is supported only for BulkRNABert; BulkFormer/CellFM require counts")
+        if self.input_scale == "tpm" and backend not in {"bulkrnabert", "bulkformer"}:
+            raise ValueError("TPM input is supported for BulkRNABert and BulkFormer; CellFM requires counts")
         if self.correction == "limma" and not self.allow_transductive_correction:
             raise ValueError("Historical limma fits the supplied cohort before splitting; explicitly set allow_transductive_correction=True")
         if self.mode == "predict" and self.run_dir is None:
@@ -728,15 +731,47 @@ class FoundationCfg(BaseModel):
         return self
 
 
+class TreeImportanceCfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    estimator: Literal["random_forest"] = "random_forest"
+    importance: Literal["impurity"] = "impurity"
+    n_estimators: int = Field(default=500, gt=0)
+    class_weight: Optional[Literal["balanced_subsample", "balanced"]] = "balanced_subsample"
+    min_samples_leaf: int = Field(default=2, gt=0)
+    n_resamples: int = Field(default=5, gt=0)
+    subsample_fraction: float = Field(default=0.8, gt=0, le=1)
+    aggregation: Literal["mean_rank"] = "mean_rank"
+    top_k: Union[int, Literal["all"]] = 200
+    top_k_candidates: List[Union[int, Literal["all"]]] = Field(
+        default_factory=lambda: [50, 100, 200, 500, 1000, "all"])
+
+    @field_validator("top_k", "top_k_candidates", mode="before")
+    @classmethod
+    def _positive_sizes(cls, value):
+        values = value if isinstance(value, (list, tuple)) else [value]
+        if not values or any(v != "all" and (isinstance(v, bool) or
+                not str(v).isdigit() or int(v) <= 0) for v in values):
+            raise ValueError("tree importance sizes require positive integers or 'all'")
+        return value
+
+
 class MarkerSelectionCfg(BaseModel):
-    """Opt-in expression-order features; omitted from legacy frozen configs."""
-    method: Literal["de", "pairs"] = "de"
+    """Mutually exclusive native marker routes; default omitted from frozen configs."""
+    method: Literal["de", "pairs", "tree_importance"] = "de"
+    tree_importance: TreeImportanceCfg = Field(default_factory=TreeImportanceCfg)
     g: int = Field(default=50, gt=0)
     k: int = Field(default=25, gt=0)
     max_gene_reuse: int = Field(default=2, gt=0)
     min_expression: float = 0.0
     min_fraction: float = Field(default=0.1, ge=0, le=1)
     search_space: Optional[Dict[Literal["g", "k", "max_gene_reuse"], List[int]]] = None
+
+    @model_serializer(mode="wrap")
+    def _legacy_settings(self, handler):
+        data = handler(self)
+        if self.method != 'tree_importance':
+            data.pop('tree_importance', None)
+        return data
 
     @field_validator("search_space")
     @classmethod
@@ -866,8 +901,15 @@ class Config(BaseModel):
                 raise ValueError("classification choices are for native expression; use foundation.classifiers for embeddings")
             if len(self.classification.requested) > 1 and self.runtime.scoring != "f1_macro":
                 raise ValueError("Native multi-classifier comparison requires runtime.scoring='f1_macro'")
-            if self.batch_correction.algorithm in {"frozen_quantile", "fsva_exact", "reference_ruv"} and self.de.geneset_selection:
+            if self.marker_selection.method == "de" and self.batch_correction.algorithm in {"frozen_quantile", "fsva_exact", "reference_ruv"} and self.de.geneset_selection:
                 raise ValueError("Within-pipeline DE with frozen references is unsupported; explicitly disable DE")
+        if self.marker_selection.method == "tree_importance":
+            if self.foundation.enabled or self.bulkformer.enabled or self.cellfm.enabled or self.bulkrnabert.enabled:
+                raise ValueError("tree_importance requires native expression, not foundation embeddings")
+            if self.project.geneset_path is not None:
+                raise ValueError("tree_importance requires eligible expression features without a preselected geneset")
+            if self.runtime.feature_reduction.enabled:
+                raise ValueError("tree_importance uses feature_selection.enabled to tune top_k; disable feature_reduction")
         if self.marker_selection.method == "pairs":
             if self.project.modality != "rnaseq" or self.bulkformer.enabled or self.cellfm.enabled or self.bulkrnabert.enabled:
                 raise ValueError("pairs requires rnaseq expression without embedding backends")

@@ -19,6 +19,7 @@ from omiclass.utils.canonicalize import canonicalize_numeric_matrix
 from omiclass.plotting.limma_plotter import limma_plotter
 from omiclass.plotting.framework import PlottingFramework
 from omiclass.errors.errors import RBackendError, GCError
+from omiclass.utils.r_context import r_context
 
 class LimmaRunner:
     def __init__(self):
@@ -491,21 +492,22 @@ class LimmaRunner:
                 result_dict["silhouette_scores_orig"] = orig_qc_res["silhouette_scores"]
                 result_dict["gene_level_orig"] = orig_qc_res.get("gene_level")
             # 4. Load R code and Call Function
-            if not self.r_loaded:
+            with r_context(ro):
+                if not self.r_loaded:
+                    try:
+                        # Load the R script and get the main function
+                        ro.r.source(str(r_script_path))
+                        self.r_limma_func = ro.globalenv['execute_limma_batch_correction']
+                        self.r_loaded = True
+                    except RRuntimeError as e:
+                        raise RBackendError("R backend failed: " + str(e)) from e
+
                 try:
-                    # Load the R script and get the main function
-                    ro.r.source(str(r_script_path))
-                    self.r_limma_func = ro.globalenv['execute_limma_batch_correction']
-                    self.r_loaded = True
+                    r_result_str = self.r_limma_func(str(json_filepath))[0]
                 except RRuntimeError as e:
-                    raise RBackendError("R backend failed: " + str(e)) from e
-            
-            try:
-                r_result_str = self.r_limma_func(str(json_filepath))[0]
-            except RRuntimeError as e:
-                raise RBackendError(
-                    f"R function execute_limma_batch_correction crashed: {e}"
-                ) from e
+                    raise RBackendError(
+                        f"R function execute_limma_batch_correction crashed: {e}"
+                    ) from e
             
             # 5. Handle Output
             r_result_dict = json.loads(r_result_str)

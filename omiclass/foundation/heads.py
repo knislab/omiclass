@@ -56,13 +56,14 @@ def fit_lr(cfg, X, y, out, *, pipeline_factory=None):
     from omiclass.train.selection import fold_selection_score, selection_summary
     r, f = cfg.runtime, cfg.foundation
     def search(values, labels):
+        from omiclass.train.execution import jobs, fit_grid
         pipeline = pipeline_factory() if pipeline_factory is not None else lr_pipeline(
             r.random_state, representation_step=representation(cfg))
         fit = GridSearchCV(pipeline, {'logistic_regression__C': f.lr_c_values,
             'logistic_regression__class_weight': [None, 'balanced']}, scoring=r.scoring,
-            cv=safe_cv(labels, r.tuning.inner_cv or 3, r.random_state), n_jobs=r.n_jobs,
+            cv=safe_cv(labels, r.tuning.inner_cv or 3, r.random_state), n_jobs=jobs(r.n_jobs),
             refit=True, return_train_score=False, error_score='raise')
-        fit.fit(values, labels.astype(int))
+        fit_grid(fit, values, labels.astype(int))
         return fit
     folds, oof = [], pd.DataFrame(index=X.index)
     scopes = []

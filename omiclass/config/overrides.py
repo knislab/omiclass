@@ -48,6 +48,8 @@ SPEC = OverrideSpec(
         "classification_column": "project.cluster_column",
         "class_col": "project.cluster_column",
         "marker_method": "marker_selection.method",
+        "tree_top_k": "marker_selection.tree_importance.top_k",
+        "tree_top_k_candidates": "marker_selection.tree_importance.top_k_candidates",
         "pair_g": "marker_selection.g",
         "pair_k": "marker_selection.k",
         "pair_max_gene_reuse": "marker_selection.max_gene_reuse",

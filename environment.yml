@@ -2,6 +2,7 @@ name: omiclass_env
 channels:
   - conda-forge
   - bioconda
+  - nodefaults
 dependencies:
   - python=3.9
   - pip
@@ -11,7 +12,7 @@ dependencies:
   - pandas=2.2
   - scipy=1.13
   - scikit-learn=1.5
-  - imbalanced-learn=0.12
+  - imbalanced-learn>=0.12.3,<0.13
   - scikit-optimize=0.10
   - xgboost=2.1
   - lightgbm=4.5

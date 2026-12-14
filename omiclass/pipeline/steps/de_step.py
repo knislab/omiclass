@@ -15,7 +15,7 @@ class DEStep:
     name = "feature_selection"
 
     def should_run(self, ctx: RunContext) -> bool:
-        if ctx.cfg.marker_selection.method == "pairs":
+        if ctx.cfg.marker_selection.method != "de":
             return False  # Candidate DE is fitted inside each estimator fit.
         if ctx.opts.mode == "clean_and_predict":
             return False
@@ -112,7 +112,7 @@ class DEStep:
         else:
             # RNA path: keep current limma-voom behavior unchanged.
             res_dict = limma.run_limma_voom(
-                raw_counts_df=Xtr.T,
+                raw_counts_df=ctx.cache.get('raw_expression', full_expr).loc[:, Xtr.index],
                 min_count=min_count,
                 **common_kwargs,
             )

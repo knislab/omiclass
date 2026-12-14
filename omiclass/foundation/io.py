@@ -10,6 +10,9 @@ import pandas as pd
 def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.name.endswith('.report.json') or path.name in {'stacking_fit_scope.json','export_verification.json'}:
+        from omiclass.utils.artifacts import pack_provenance
+        value=pack_provenance(value)
     path.write_text(json.dumps(value, indent=2, default=lambda x: x.item() if isinstance(x, np.generic) else str(x), allow_nan=False) + "\n")
 
 
@@ -19,7 +22,14 @@ def save_frame(path, frame):
 
 def load_frame(path):
     with np.load(path, allow_pickle=False) as z:
+        if 'shared_payload' in z.files:
+            from omiclass.utils.artifacts import get
+            return get(json.loads(str(z['shared_payload'])), mmap=True).features
         return pd.DataFrame(z["values"], index=z["index"].astype(str), columns=z["columns"].astype(str))
+
+
+def save_shared_frame(path, handle):
+    np.savez(path, shared_payload=np.array(json.dumps(handle, sort_keys=True)))
 
 
 def gene_order_digest(ids):

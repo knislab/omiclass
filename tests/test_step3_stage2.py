@@ -264,17 +264,37 @@ def test_de_fit_report_separation_preserves_markers_and_min_count(tmp_path, monk
     ro = SimpleNamespace(r=SimpleNamespace(source=lambda path: None),
                          globalenv={'execute_limma_voom_de': r_fit})
     monkeypatch.setattr(module, '_r_runtime', lambda: (ro, RuntimeError))
-    monkeypatch.setattr(module.LimmaVoomRunner, '_render_report', lambda *a: reports.append(a))
+    from contextlib import nullcontext
+    monkeypatch.setattr(module, 'r_context', lambda ro: nullcontext())
+    plotted = []
+    def plot(**kwargs):
+        path = Path(kwargs['de_results'])
+        frame = pd.read_csv(path, index_col=0)
+        assert frame.index.tolist() == X.columns.tolist()
+        assert frame['Contrast'].unique().tolist() == ['0 vs all']
+        plotted.append(path)
+        return '<svg></svg>'
+    monkeypatch.setattr(module, 'plot_volcano_from_limma', plot)
+    monkeypatch.setattr(module, 'write_de_geneset_report_html', lambda **kw: reports.append(kw))
     meta = pd.DataFrame({'cluster': y}, index=X.index)
     runner = module.LimmaVoomRunner(config.de, config)
+    pair_diagnostics = []
+    original_pairs = runner._compute_close_class_pairs
+    def counted_pairs(*args, **kwargs):
+        pair_diagnostics.append(True)
+        return original_pairs(*args, **kwargs)
+    monkeypatch.setattr(runner, '_compute_close_class_pairs', counted_pairs)
     results = []
     for report in [False, True]:
         results.append(runner.run_limma_voom(X.T, meta, tmp_path / str(report), 'cluster',
                                             min_count=7, report=report))
     assert results[0]['selected_features'] == results[1]['selected_features']
     assert results[0]['selected_features'] and len(reports) == 1
+    assert reports[0]['combined_genes'] == results[1]['selected_features']
+    assert len(plotted) == 1 and not plotted[0].exists()
     assert all(call['min_count'] == 7 for call in calls)
     assert len(calls) == 2  # No extra fit for rendering.
+    assert pair_diagnostics == [True]  # Zero-budget fitting skips SVD; reporting retains it.
 
 
 def test_real_trainer_de_recipe_and_final_fit_exclude_holdout(tmp_path, monkeypatch, audited_de):

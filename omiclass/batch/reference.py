@@ -76,6 +76,9 @@ class ExpressionReference:
             if kind not in classes:
                 raise ValueError(f"Unsupported reference method: {kind}")
             obj = classes[kind].__new__(classes[kind])
+            if 'reference_handle' in state:
+                obj.__setstate__({'_artifact_handle': state['reference_handle']})
+                return obj
             obj.__dict__.update(state)
             obj.__dict__.update({k: archive[k].copy() for k in archive.files if k != "state"})
         return obj

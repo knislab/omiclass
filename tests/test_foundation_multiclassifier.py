@@ -1,3 +1,4 @@
+from pathlib import Path
 """Small real downstream fits with synthetic frozen embeddings; no encoders/GPU."""
 import json
 from types import SimpleNamespace
@@ -162,7 +163,7 @@ def test_bert_worker_receives_runtime_seed_and_replays_legacy_zero(tmp_path, mon
     calls=[]
     def run(cmd, **kwargs):
         calls.append(cmd)
-        np.savez(tmp_path/'worker-output.npz', embeddings=np.ones((2,256),np.float32),
+        np.savez(Path(cmd[cmd.index('--output')+1]), embeddings=np.ones((2,256),np.float32),
                  sample_ids=np.array(['a','b']),metadata='{}')
     monkeypatch.setattr(extraction.subprocess,'run',run)
     extraction.extract_bert(values,cfg,tmp_path,False)
@@ -176,7 +177,7 @@ def test_bert_worker_receives_runtime_seed_and_replays_legacy_zero(tmp_path, mon
     other=tmp_path/'legacy';other.mkdir()
     def legacy(cmd,**kwargs):
         calls.append(cmd)
-        np.savez(other/'worker-output.npz',embeddings=np.ones((2,256),np.float32),
+        np.savez(Path(cmd[cmd.index('--output')+1]),embeddings=np.ones((2,256),np.float32),
                  sample_ids=np.array(['a','b']),metadata='{}')
     monkeypatch.setattr(extraction.subprocess,'run',legacy)
     extraction.extract_bert(values,cfg,other,False)

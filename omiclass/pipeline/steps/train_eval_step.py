@@ -108,7 +108,7 @@ class TrainAndEvalStep:
         raw = ctx.cache.get('raw_expression', X_full_raw).loc[:, Xtr.index]
         prep = None if pair_features else TrainingPreprocessor(ctx.cfg, raw_expression=raw,
             metadata=meta.loc[Xtr.index] if meta is not None else None,
-            de=ctx.cache.get('de_enabled', False), covariates=ctx.cache.get('de_covariates'),
+            de=ctx.cfg.marker_selection.method == 'de' and ctx.cache.get('de_enabled', False), covariates=ctx.cache.get('de_covariates'),
             already_logged=using_batch_corrected_matrix or ctx.cache.get('_did_raw_count_norm', False),
             cptac=ctx.cache.get('cptac_deferred', False) and not using_batch_corrected_matrix,
             reference=ctx.cache.get('reference_deferred', False),
@@ -122,6 +122,7 @@ class TrainAndEvalStep:
         (preprocessing_dir / 'scoped.json').write_text(json.dumps(dict(
             version=1, train_ids=Xtr.index.tolist(), test_ids=Xte.index.tolist(),
             input_mode=ctx.opts.input_mode,
+            de_training_counts_path=str(ctx.cfg.de.training_counts_path) if prep and prep.de and ctx.cfg.de.training_counts_path else None,
             fitted_inside_estimators=True, de=bool(prep and prep.de),
             cptac=bool(prep and prep.cptac), reference=bool(prep and prep.reference),
             correction_transductive=using_batch_corrected_matrix,
@@ -173,12 +174,15 @@ class TrainAndEvalStep:
             for key in summary.artifact_paths if key in trainer.cv_results}
         (train_dir / 'thresholds.json').write_text(json.dumps(threshold_infos, indent=2), encoding='utf-8')
         i = 1
+        export_verification = {}
         for key, model_path in summary.artifact_paths.items():
             i += 1
             run_dir = ctx.out_dir
             model = joblib.load(model_path)
 
             report = evaluate_holdout(model, Xte, yte)
+            from omiclass.train.lifecycle import certify_export
+            export_verification[key] = certify_export(model_path, Xte, trainer.final_models.get(key))
             cvres = trainer.cv_results.get(key)
             threshold_info = threshold_infos.get(key)
             threshold_report = None
@@ -259,6 +263,8 @@ class TrainAndEvalStep:
         combined_test_csv = ctx.out_dir / "test_metrics.csv"
         final_test_res = pd.DataFrame(test_rows)
         final_test_res.to_csv(combined_test_csv, index=False)
+        from omiclass.utils.artifacts import pack_provenance
+        (ctx.out_dir/'export_verification.json').write_text(json.dumps(pack_provenance(export_verification),indent=2))
 
         # Select best model ONLY from CV leaderboard (never from holdout ranking).
         scoring_metric = str(
@@ -390,6 +396,12 @@ class TrainAndEvalStep:
             ),
         }
 
+        if ctx.cfg.marker_selection.method == 'tree_importance':
+            meta_payload.update({
+                "Marker selection": 'tree_importance',
+                "Selected feature count": summary.metrics.loc[
+                    summary.metrics.model.eq(best_model), 'selected_feature_count'].iloc[0],
+            })
         if ctx.cache.get("cptac_preprocessing"):
             meta_payload["cptac_preprocessing"] = ctx.cache.get("cptac_preprocessing")
 

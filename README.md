@@ -121,3 +121,7 @@ For new raw-count marker training, use the same API with `raw_count=True`, `gene
 
 For opt-in fold-fitted DE-guided top-scoring-pairs features, configuration,
 artifacts and inference, see [Pairwise marker selection](docs/pair_markers.md).
+
+For independent random-forest impurity ranking of native genes or proteins,
+including fold-local top-k tuning and LR/SVM/MLP support, see
+[Tree-importance marker selection](docs/tree_importance.md).
