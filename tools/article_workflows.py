@@ -19,7 +19,8 @@ SEEDS = (11, 61, 73, 80, 89)
 
 
 def catalogue():
-    return json.loads((ROOT/'full_runs/registry.json').read_text())
+    original=ROOT/'full_runs/registry.json'
+    return json.loads((original if original.is_file() else ROOT/'full_runs/config/registry.json').read_text())
 
 
 def workflow_definition(name):

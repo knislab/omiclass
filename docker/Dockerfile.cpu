@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1.7
+ARG BASE_IMAGE=mambaorg/micromamba:1.5.8
+FROM ${BASE_IMAGE}
+USER root
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential git libgomp1 \
+    libxml2-dev libcurl4-openssl-dev libssl-dev libfontconfig1-dev libfreetype6-dev \
+    libpng-dev libtiff-dev libjpeg-dev libcairo2-dev libpango1.0-dev libharfbuzz-dev libfribidi-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY docker/environment-cpu.yml /tmp/environment.yml
+RUN micromamba create -y -f /tmp/environment.yml && micromamba clean -a -y
+ENV PATH=/opt/conda/envs/omiclass_env/bin:$PATH \
+    R_HOME=/opt/conda/envs/omiclass_env/lib/R \
+    OMICLASS_RSCRIPT=/opt/conda/envs/omiclass_env/bin/Rscript \
+    OMICLASS_R_LIBRARY=/opt/conda/envs/omiclass_env/lib/R/library \
+    PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 \
+    OMICLASS_SOURCE_ROOT=/app OMICLASS_IMAGE_ID=omiclass-cpu:biu-v1 HOME=/tmp OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 MPLBACKEND=Agg
+COPY docker/locks/core.txt /opt/omiclass-locks/core.txt
+RUN python -m pip install --no-cache-dir -r /opt/omiclass-locks/core.txt && \
+    python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.8.0
+COPY api.py setup.py setup.cfg pyproject.toml README.md /app/
+COPY omiclass /app/omiclass
+COPY omiclass_runtime /app/omiclass_runtime
+COPY full_runs/config /app/full_runs/config
+COPY full_runs/_shared /app/full_runs/_shared
+COPY full_runs/tools /app/full_runs/tools
+COPY full_runs/model_runner.py full_runs/model_worker.py full_runs/third_cohort_runner.py /app/full_runs/
+COPY docker/portable_entrypoint.py docker/smoke.py /opt/omiclass/
+RUN python -m pip install --no-deps --no-build-isolation /app && python -m pip check && \
+    python /opt/omiclass/smoke.py --backend cpu && \
+    find /app/omiclass /app/omiclass_runtime /app/full_runs -type f \
+      \( -name '*.py' -o -name '*.R' -o -name '*.json' \) -print0 | \
+      sort -z | xargs -0 sha256sum > /opt/omiclass/source.sha256 && \
+    micromamba list -n omiclass_env --json > /opt/omiclass/conda-packages.json && \
+    python -m pip freeze > /opt/omiclass/cpu-packages.txt && \
+    dpkg-query -W > /opt/omiclass/system-packages.txt
+ENTRYPOINT ["python", "/opt/omiclass/portable_entrypoint.py"]
+CMD ["python", "-B", "-m", "omiclass_runtime", "--help"]

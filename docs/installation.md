@@ -199,3 +199,7 @@ Saved estimator import paths are stable. Dependency-version compatibility is lim
 The proposed GitHub workflow runs CPU synthetic tests and a wheel build with read-only repository permissions. It has no publication/deployment job, checkpoint downloader or manuscript launcher. It is prepared configuration, not evidence of a completed remote CI run; it executes only if this candidate is later pushed after approval.
 
 Core marker examples use prepared expression explicitly. The separately approved correction makes new raw-count/no-DE/no-batch training use the existing normalization and persist its lengths. Older runs that recorded ready-expression mode keep that historical scale. Prediction replays the saved mode, rejects explicit mismatches, and never silently normalizes an old ready-expression model.
+
+## Optional article benchmark execution
+
+For a new article benchmark installation on local machines, Docker, Apptainer or BIU Slurm, use the [portable execution guide](migration/README.md). This layer is optional; core installation and `api.run` do not require article infrastructure or Slurm.

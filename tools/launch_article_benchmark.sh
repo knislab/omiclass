@@ -3,6 +3,15 @@
 # Each host runs one dataset controller at a time; its worker budget is bounded.
 set -euo pipefail
 
+# Portable production path; the named-host interface below remains available
+# for the existing local workflow. Arguments after the config are CLI commands.
+if [[ ${1-} == --config ]]; then
+    [[ $# -ge 3 ]] || { echo 'Usage: launch_article_benchmark.sh --config FILE COMMAND [OPTIONS]' >&2; exit 2; }
+    benchmark_source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+    export PYTHONPATH="$benchmark_source${PYTHONPATH:+:$PYTHONPATH}"
+    exec "${OMICLASS_PYTHON:-$(command -v python3)}" -B -m omiclass_runtime --config "$2" "${@:3}"
+fi
+
 benchmark_usage() {
     echo "Usage: bash tools/launch_article_benchmark.sh HOST [--execute] [--prediction] [--run-tag TAG]"
     echo "       bash tools/launch_article_benchmark.sh --task WORKFLOW --lane cpu|gpu [--execute] [--run-tag TAG]"
@@ -44,7 +53,7 @@ while [[ $# -gt 0 ]]; do
 done
 [[ "$benchmark_tag" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Invalid isolated run tag" >&2; exit 2; }
 benchmark_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-benchmark_python=${OMICLASS_PYTHON:-/home/ls/katzm/.conda/envs/viz_env/bin/python}
+benchmark_python=${OMICLASS_PYTHON:-$(command -v python3)}
 export PYTHONDONTWRITEBYTECODE=1
 if [[ "$benchmark_list_tasks" == 1 ]]; then
     [[ -z "$benchmark_selected_task" && -z "$benchmark_selected_lane" && "$benchmark_mode" != execute ]] || {

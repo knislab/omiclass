@@ -1,0 +1,38 @@
+{
+  "source_root": "/REPLACE_WITH_SOURCE_CHECKOUT",
+  "roots": {
+    "inputs": "/REPLACE_WITH_EXTERNAL_WORKSPACE/inputs",
+    "metadata": "/REPLACE_WITH_EXTERNAL_WORKSPACE/metadata",
+    "annotations": "/REPLACE_WITH_EXTERNAL_WORKSPACE/annotations",
+    "models": "/REPLACE_WITH_EXTERNAL_WORKSPACE/models",
+    "results": "/REPLACE_WITH_EXTERNAL_WORKSPACE/results",
+    "intermediates": "/REPLACE_WITH_EXTERNAL_WORKSPACE/intermediates",
+    "artifacts": "/REPLACE_WITH_EXTERNAL_WORKSPACE/artifacts",
+    "cache": "/REPLACE_WITH_EXTERNAL_WORKSPACE/cache",
+    "checkpoints": "/REPLACE_WITH_EXTERNAL_WORKSPACE/checkpoints",
+    "scratch": "/REPLACE_WITH_NODE_LOCAL_SCRATCH/omiclass",
+    "logs": "/REPLACE_WITH_EXTERNAL_WORKSPACE/logs"
+  },
+  "run_tag": "biu_fresh_v1",
+  "retention": "resume",
+  "hardlinks": "auto",
+  "runtime": "local",
+  "resources": {
+    "default": {
+      "cpus": 4,
+      "memory": "16G",
+      "time": "04:00:00",
+      "warning_seconds": 120
+    },
+    "extract": {
+      "cpus": 4,
+      "memory": "32G",
+      "time": "04:00:00"
+    },
+    "scheduler": {
+      "array_size": 1000,
+      "array_concurrency": 8,
+      "max_concurrent_jobs": 16
+    }
+  }
+}

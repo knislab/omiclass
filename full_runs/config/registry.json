@@ -1,0 +1,2230 @@
+{
+  "cpu_reference_protocol": {
+    "input_scale": "log1p_tpm",
+    "n_factors": 1,
+    "provenance": "Existing Omiclass reference API defaults and read-only R resources used by experiments/reference_preprocessing/launch_brca.py; new full-expression ablations, not historical limma replay",
+    "r_library_path": null,
+    "rscript_path": null
+  },
+  "foundation_protocols": {
+    "article_head": {
+      "batch_size": 8,
+      "dropout": 0.2,
+      "epochs": 50,
+      "hidden_dims": [
+        64
+      ],
+      "learning_rate": 0.001,
+      "token_dim": 8,
+      "weight_decay": 0.0001
+    },
+    "bert_prng_key": 0,
+    "classifiers": [
+      "foundation_classifier",
+      "lr",
+      "svm",
+      "mlp",
+      "mlp_smote"
+    ],
+    "downstream_seeds": [
+      80
+    ],
+    "encoders": {
+      "bulkformer": {
+        "backend": "bulkformer",
+        "batch_size": 4,
+        "poolings": [
+          "mean",
+          "max_mean_median"
+        ],
+        "source_run": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732"
+      },
+      "bulkrnabert": {
+        "backend": "bulkrnabert",
+        "batch_size": 1,
+        "poolings": [
+          "mean"
+        ],
+        "source_run": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808"
+      },
+      "cellfm_1view": {
+        "backend": "cellfm",
+        "batch_size": 4,
+        "num_views": 1,
+        "poolings": [
+          "mean"
+        ],
+        "source_run": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935"
+      },
+      "cellfm_20view": {
+        "backend": "cellfm",
+        "batch_size": 4,
+        "num_views": 20,
+        "poolings": [
+          "mean"
+        ],
+        "source_run": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753"
+      }
+    },
+    "excluded": [
+      {
+        "classifiers": [
+          "svm",
+          "mlp_smote"
+        ],
+        "reason": "No matched aligned-token SVM/SMOTE protocol; CellFM positions vary by sample/view.",
+        "representation": "tokens",
+        "status": "not_applicable"
+      },
+      {
+        "classifiers": [
+          "mlp"
+        ],
+        "model": "bulkrnabert",
+        "reason": "Only validation/smoke artifacts, no completed cancer benchmark fits.",
+        "representation": "tokens",
+        "status": "pilot_only"
+      },
+      {
+        "model": "bulkrnabert",
+        "reason": "No CLS benchmark representation.",
+        "representation": "cls",
+        "status": "not_applicable"
+      },
+      {
+        "dataset": "ibd",
+        "evaluation": "GSE165512",
+        "reason": "No verified public patient-to-biopsy key.",
+        "status": "blocked"
+      },
+      {
+        "reason": "Alternative checkpoints, max-only/median-only pooling and other correction algorithms are outside the recovered benchmark.",
+        "status": "not_tested"
+      }
+    ],
+    "extraction_seed": 0,
+    "lr": {
+      "C": [
+        0.01,
+        0.1,
+        1.0,
+        10.0,
+        100.0
+      ],
+      "class_weight": [
+        null,
+        "balanced"
+      ],
+      "max_iter": 5000
+    },
+    "reduction": {
+      "close_pair_count": null,
+      "close_pair_fraction": 0.5,
+      "close_pair_pca_components": 10,
+      "one_vs_rest_fraction": 0.5,
+      "pca_components": 50,
+      "random_state": null,
+      "supervised_dimensions": 200
+    },
+    "references": [
+      "final_results_runs/plots/foundation_comparison_extended/heatmaps_compact_svm/audited_metrics.csv",
+      "final_results_runs/plots/foundation_comparison_extended/heatmaps_compact_svm/excluded_cls_results.csv",
+      "final_results_runs/evaluate_foundation_logistic.py",
+      "experiments/article_foundation_heads/train.py",
+      "experiments/article_input_correction/cellfm_fixed_views.py",
+      "experiments/article_input_correction/features.py",
+      "experiments/article_input_correction/infer.py",
+      "final_results_runs/test_bulkrnabert/prepare.py",
+      "final_results_runs/test_bulkrnabert/standalone/models.py",
+      "final_results_runs/foundation_gap_experiments/additional_completion/extra_common.py",
+      "final_results_runs/foundation_svm/common.py",
+      "manuscript_figures/scripts/plot_figure_5_horizontal.py",
+      "manuscript_figures/scripts/revise_main_figures.py"
+    ],
+    "representations": [
+      "full",
+      "pca",
+      "supervised",
+      "supervised_pca"
+    ],
+    "runtime": {
+      "bayesian_iterations": 40,
+      "cv_folds": 5,
+      "inner_cv": 3,
+      "scoring": "f1_macro"
+    },
+    "schema_version": 1,
+    "svm": {
+      "C": 1.0,
+      "class_weight": null,
+      "decision_function_shape": "ovr",
+      "gamma": "scale",
+      "kernel": "rbf",
+      "probability": true,
+      "random_state": 80
+    },
+    "view_seed": 0
+  },
+  "research_root": "${models}",
+  "retired_tasks": {
+    "brca/tcga": {
+      "reason": "brca/tcga is retired: corrected TCGA now trains brca/internal, brca/apollo and brca/scanb. SCAN-B-first data/results/history remain unchanged."
+    }
+  },
+  "schema_version": 1,
+  "tasks": {
+    "als/hiseq": {
+      "bert_tpm": null,
+      "classes": [
+        "ALS-Glia",
+        "ALS-Ox",
+        "ALS-TD"
+      ],
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "experiments/non_cancer_als/results/native/patient207_v1/cross-platform/limma/seed80/Omiclass_ALS_native_limma-20261104-174622/config.freeze.yaml",
+        "none": "experiments/non_cancer_als/results/native/patient207_v1/cross-platform/none/seed80/Omiclass_ALS_native_none-20261104-174622/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/experiments/non_cancer_als/native/data/counts.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml"
+        }
+      },
+      "label": "subtype",
+      "legacy": "als",
+      "metadata": "${metadata}/research/experiments/non_cancer_als/native/data/metadata.csv",
+      "metadata_columns": [
+        "sample_id",
+        "patient_id",
+        "subtype",
+        "platform",
+        "instrument",
+        "tissue",
+        "geo_tissue",
+        "gsm",
+        "srr",
+        "published_label_id",
+        "published_subtype",
+        "disease_group",
+        "geo_group",
+        "sex",
+        "rin",
+        "site",
+        "library_preparation",
+        "library_size"
+      ],
+      "metadata_sample_count": 207,
+      "metadata_sha256": "f15ebd0fdcadc4eb9b2ae8af688aabf85870033518562c9ed2834a122542f24e",
+      "patient_column": "patient_id",
+      "prepared_only_profiles": [],
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/experiments/non_cancer_als/METHODS.md"
+      ],
+      "raw_classes": [
+        "ALS-Glia",
+        "ALS-Ox",
+        "ALS-TD"
+      ],
+      "split": {
+        "holdout": "${inputs}/research/experiments/non_cancer_als/native/data/hiseq_holdout.txt",
+        "kind": "native"
+      },
+      "title": "ALS NovaSeq \u2192 HiSeq"
+    },
+    "als/internal": {
+      "bert_tpm": null,
+      "classes": [
+        "ALS-Glia",
+        "ALS-Ox",
+        "ALS-TD"
+      ],
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "limma": "experiments/non_cancer_als/results/native/patient207_v1/internal/limma/seed80/Omiclass_ALS_native_limma-20261104-174622/config.freeze.yaml",
+        "none": "experiments/non_cancer_als/results/native/patient207_v1/internal/none/seed80/Omiclass_ALS_native_none-20261104-174622/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/experiments/non_cancer_als/native/data/counts.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml"
+        }
+      },
+      "label": "subtype",
+      "legacy": "als",
+      "metadata": "${metadata}/research/experiments/non_cancer_als/native/data/metadata.csv",
+      "metadata_columns": [
+        "sample_id",
+        "patient_id",
+        "subtype",
+        "platform",
+        "instrument",
+        "tissue",
+        "geo_tissue",
+        "gsm",
+        "srr",
+        "published_label_id",
+        "published_subtype",
+        "disease_group",
+        "geo_group",
+        "sex",
+        "rin",
+        "site",
+        "library_preparation",
+        "library_size"
+      ],
+      "metadata_sample_count": 207,
+      "metadata_sha256": "f15ebd0fdcadc4eb9b2ae8af688aabf85870033518562c9ed2834a122542f24e",
+      "patient_column": "patient_id",
+      "prepared_only_profiles": [],
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/experiments/non_cancer_als/METHODS.md"
+      ],
+      "raw_classes": [
+        "ALS-Glia",
+        "ALS-Ox",
+        "ALS-TD"
+      ],
+      "split": {
+        "holdout": null,
+        "kind": "native"
+      },
+      "title": "ALS internal"
+    },
+    "aml/internal": {
+      "bert_tpm": "${inputs}/data/aml_beataml2/processed/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18655,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "mutant",
+        "wild-type"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 19
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/aml_beataml2/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "aml",
+      "metadata": "${metadata}/data/aml_beataml2/processed/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/aml_beataml2/README.md"
+      ],
+      "raw_classes": [
+        "mutant",
+        "wild-type"
+      ],
+      "split": {
+        "kind": "native"
+      },
+      "title": "AML internal holdout",
+      "train_samples": 593,
+      "training_cohort": "aml_beataml2"
+    },
+    "aml/tcga": {
+      "bert_tpm": "${inputs}/data/aml_beataml2_tcga_laml/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18655,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "mutant",
+        "wild-type"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 19
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": "aml_tcga",
+      "evaluation_samples": 151,
+      "expression": "${inputs}/data/aml_beataml2_tcga_laml/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "aml",
+      "metadata": "${metadata}/data/aml_beataml2_tcga_laml/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/aml_beataml2/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "mutant",
+        "wild-type"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/aml_beataml2_tcga_laml/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/aml_beataml2_tcga_laml/split.json"
+      },
+      "title": "AML aml_beataml2 \u2192 aml_tcga",
+      "train_samples": 593,
+      "training_cohort": "aml_beataml2"
+    },
+    "ball/gse181157": {
+      "bert_tpm": "${inputs}/data/ball_stjude_gse181157/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18655,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "DUX4",
+        "ETV6-RUNX1",
+        "Hyperdiploid",
+        "KMT2A",
+        "Low hypodiploid",
+        "MEF2D",
+        "PAX5 P80R",
+        "PAX5alt",
+        "Ph",
+        "TCF3-PBX1",
+        "ZNF384",
+        "iAMP21"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 19
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": "ball_gse181157",
+      "evaluation_samples": 105,
+      "expression": "${inputs}/data/ball_stjude_gse181157/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "ball",
+      "metadata": "${metadata}/data/ball_stjude_gse181157/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/ball_stjude/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "DUX4",
+        "ETV6-RUNX1",
+        "Hyperdiploid",
+        "KMT2A",
+        "Low hypodiploid",
+        "MEF2D",
+        "PAX5 P80R",
+        "PAX5alt",
+        "Ph",
+        "TCF3-PBX1",
+        "ZNF384",
+        "iAMP21"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/ball_stjude_gse181157/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/ball_stjude_gse181157/split.json"
+      },
+      "title": "BALL ball_stjude \u2192 ball_gse181157",
+      "train_samples": 1733,
+      "training_cohort": "ball_stjude"
+    },
+    "ball/internal": {
+      "bert_tpm": "${inputs}/research/final_results_runs/test_bulkrnabert/ball/prepared/tpm.csv",
+      "classes": [
+        "DUX4",
+        "ETV6-RUNX1",
+        "Hyperdiploid",
+        "KMT2A",
+        "Low hypodiploid",
+        "MEF2D",
+        "PAX5 P80R",
+        "PAX5alt",
+        "Ph",
+        "TCF3-PBX1",
+        "ZNF384",
+        "iAMP21"
+      ],
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/final_results_runs/b_all/data/expr.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "label": "primary_subtype",
+      "legacy": "BALL",
+      "metadata": "${metadata}/research/final_results_runs/b_all/data/cleaned_meta.csv",
+      "metadata_columns": [
+        "sample_id",
+        "gender",
+        "age_group",
+        "institute",
+        "primary_subtype"
+      ],
+      "metadata_sample_count": 1733,
+      "metadata_sha256": "5f54cd6a8bc38370b21395d9e15766f8d8483e75d254948744743f0da16d2237",
+      "patient_column": null,
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/manuscript_figures/results_map.json"
+      ],
+      "raw_classes": [
+        "DUX4",
+        "ETV6-RUNX1",
+        "Hyperdiploid",
+        "KMT2A",
+        "Low hypodiploid",
+        "MEF2D",
+        "PAX5 P80R",
+        "PAX5alt",
+        "Ph",
+        "TCF3-PBX1",
+        "ZNF384",
+        "iAMP21"
+      ],
+      "split": {
+        "kind": "fixed",
+        "source": "${inputs}/research/final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/split.json"
+      },
+      "title": "B-ALL internal"
+    },
+    "brca/apollo": {
+      "bert_tpm": "${inputs}/data/brca_tcga_apollo_v2/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 19062,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        },
+        "runtime": {
+          "split": {
+            "method": "stratified",
+            "train_ratio": 0.8
+          }
+        }
+      },
+      "correction_na": null,
+      "count_encoder_blocker": "SCAN-B has no verified original raw counts for all 3052 external patients. CellFM capping, rounding, view selection and auxiliary features require counts; TPM inference would change this protocol.",
+      "cpu_profiles": {
+        "limma": "final_results_runs/brca/identical_test/repeated_runs/corrected/seed80_0gg4ulkd/Omiclass_BRCA-20260906-180938/config.freeze.yaml",
+        "none": "final_results_runs/brca/identical_test/repeated_runs/no_correction/seed80_j4jt8_d4/Omiclass_BRCA-20260906-180938/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "de_training_counts": "${inputs}/data/brca_tcga_apollo_v2/train_counts.csv",
+      "evaluation_cohort": "brca_apollo_native_v1",
+      "evaluation_samples": 68,
+      "expression": "${inputs}/data/brca_tcga_apollo_v2/expression.csv",
+      "foundation_counts": "${inputs}/data/brca_tcga_apollo_v2/counts.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/brca/output/full/Omiclass_BRCA_bulkformer-20260707-143604/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/brca/output/pca/Omiclass_BRCA_bulkformer_pca-20260713-103022/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/brca/output/supervised/Omiclass_BRCA_bulkformer_supervised-20260713-095948/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/brca/output/supervised_pca/Omiclass_BRCA_bulkformer_supervised_pca-20260713-141551/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/brca/output/full/Omiclass_BRCA_BulkRNABert-20260916-221038/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/brca/output/pca/Omiclass_BRCA_BulkRNABert_pca-20260916-221042/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/brca/output/supervised/Omiclass_BRCA_BulkRNABert_supervised-20260916-230216/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/brca/output/supervised_pca/Omiclass_BRCA_BulkRNABert_supervised_pca-20260916-230807/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260717-161505/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260718-224444/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260718-155530/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260719-025208/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260902-123306/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260902-204734/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260902-135827/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260903-001627/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "BRCA-TCGA",
+      "metadata": "${metadata}/data/brca_tcga_apollo_v2/metadata.csv",
+      "normalized_foundation_models": [
+        "bulkformer",
+        "bulkrnabert"
+      ],
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/brca_tcga_primary_v1/selection.json",
+        "${inputs}/data/_new_dataset_preparation/prepare_brca_tcga.py",
+        "${inputs}/legacy/BRCA_TCGA_REPORT.md"
+      ],
+      "raw_classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "results_namespace": "tcga_primary_v2",
+      "split": {
+        "holdout": "${inputs}/data/brca_tcga_apollo_v2/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/brca_tcga_apollo_v2/split.json"
+      },
+      "title": "BRCA corrected TCGA \u2192 brca_apollo_native_v1",
+      "train_samples": 816,
+      "training_cohort": "brca_tcga_primary_v1"
+    },
+    "brca/internal": {
+      "bert_tpm": "${inputs}/data/brca_tcga_primary_v1/processed/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 19062,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        },
+        "runtime": {
+          "split": {
+            "method": "stratified",
+            "train_ratio": 0.8
+          }
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "count_encoder_blocker": "SCAN-B has no verified original raw counts for all 3052 external patients. CellFM capping, rounding, view selection and auxiliary features require counts; TPM inference would change this protocol.",
+      "cpu_profiles": {
+        "limma": "final_results_runs/brca/identical_test/repeated_runs/corrected/seed80_0gg4ulkd/Omiclass_BRCA-20260906-180938/config.freeze.yaml",
+        "none": "final_results_runs/brca/identical_test/repeated_runs/no_correction/seed80_j4jt8_d4/Omiclass_BRCA-20260906-180938/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "de_training_counts": "${inputs}/data/brca_tcga_primary_v1/processed/expression.csv",
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/brca_tcga_primary_v1/processed/log1p_tpm.csv",
+      "foundation_counts": "${inputs}/data/brca_tcga_primary_v1/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/brca/output/full/Omiclass_BRCA_bulkformer-20260707-143604/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/brca/output/pca/Omiclass_BRCA_bulkformer_pca-20260713-103022/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/brca/output/supervised/Omiclass_BRCA_bulkformer_supervised-20260713-095948/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/brca/output/supervised_pca/Omiclass_BRCA_bulkformer_supervised_pca-20260713-141551/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/brca/output/full/Omiclass_BRCA_BulkRNABert-20260916-221038/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/brca/output/pca/Omiclass_BRCA_BulkRNABert_pca-20260916-221042/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/brca/output/supervised/Omiclass_BRCA_BulkRNABert_supervised-20260916-230216/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/brca/output/supervised_pca/Omiclass_BRCA_BulkRNABert_supervised_pca-20260916-230807/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260717-161505/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260718-224444/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260718-155530/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260719-025208/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260902-123306/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260902-204734/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260902-135827/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260903-001627/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "BRCA-TCGA",
+      "metadata": "${metadata}/data/brca_tcga_primary_v1/processed/metadata.csv",
+      "normalized_foundation_models": [
+        "bulkformer",
+        "bulkrnabert"
+      ],
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/brca_tcga_primary_v1/selection.json",
+        "${inputs}/data/_new_dataset_preparation/prepare_brca_tcga.py",
+        "${inputs}/legacy/BRCA_TCGA_REPORT.md"
+      ],
+      "raw_classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "results_namespace": "tcga_primary_v2",
+      "split": {
+        "holdout": null,
+        "kind": "native"
+      },
+      "title": "BRCA corrected TCGA internal",
+      "train_samples": 816,
+      "training_cohort": "brca_tcga_primary_v1"
+    },
+    "brca/scanb": {
+      "bert_tpm": "${inputs}/data/brca_tcga_scanb_v2/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18248,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        },
+        "runtime": {
+          "split": {
+            "method": "stratified",
+            "train_ratio": 0.8
+          }
+        }
+      },
+      "correction_na": null,
+      "count_encoder_blocker": "SCAN-B has no verified original raw counts for all 3052 external patients. CellFM capping, rounding, view selection and auxiliary features require counts; TPM inference would change this protocol.",
+      "cpu_profiles": {
+        "limma": "final_results_runs/brca/identical_test/repeated_runs/corrected/seed80_0gg4ulkd/Omiclass_BRCA-20260906-180938/config.freeze.yaml",
+        "none": "final_results_runs/brca/identical_test/repeated_runs/no_correction/seed80_j4jt8_d4/Omiclass_BRCA-20260906-180938/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "de_training_counts": "${inputs}/data/brca_tcga_scanb_v2/train_counts.csv",
+      "evaluation_cohort": "brca_scanb",
+      "evaluation_samples": 3052,
+      "expression": "${inputs}/data/brca_tcga_scanb_v2/expression.csv",
+      "foundation_counts": null,
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/brca/output/full/Omiclass_BRCA_bulkformer-20260707-143604/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/brca/output/pca/Omiclass_BRCA_bulkformer_pca-20260713-103022/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/brca/output/supervised/Omiclass_BRCA_bulkformer_supervised-20260713-095948/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/brca/output/supervised_pca/Omiclass_BRCA_bulkformer_supervised_pca-20260713-141551/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/brca/output/full/Omiclass_BRCA_BulkRNABert-20260916-221038/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/brca/output/pca/Omiclass_BRCA_BulkRNABert_pca-20260916-221042/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/brca/output/supervised/Omiclass_BRCA_BulkRNABert_supervised-20260916-230216/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/brca/output/supervised_pca/Omiclass_BRCA_BulkRNABert_supervised_pca-20260916-230807/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260717-161505/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260718-224444/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260718-155530/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260719-025208/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/brca/output/full/Omiclass_BRCA_CellFM-20260902-123306/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/brca/output/pca/Omiclass_BRCA_CellFM_pca-20260902-204734/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/brca/output/supervised/Omiclass_BRCA_CellFM_supervised-20260902-135827/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/brca/output/supervised_pca/Omiclass_BRCA_CellFM_supervised_pca-20260903-001627/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "BRCA-TCGA",
+      "metadata": "${metadata}/data/brca_tcga_scanb_v2/metadata.csv",
+      "normalized_foundation_models": [
+        "bulkformer",
+        "bulkrnabert"
+      ],
+      "patient_column": "patient_id",
+      "prediction_policy": "Every source configuration; source-selected winner and all its saved candidates; no target fitting or selection.",
+      "previous_training_protocol": "holdout",
+      "protocol": "prediction_only",
+      "provenance": [
+        "${inputs}/data/brca_tcga_primary_v1/selection.json",
+        "${inputs}/data/_new_dataset_preparation/prepare_brca_tcga.py",
+        "${inputs}/legacy/BRCA_TCGA_REPORT.md"
+      ],
+      "raw_classes": [
+        "Basal",
+        "Her2",
+        "LumA",
+        "LumB"
+      ],
+      "results_namespace": "tcga_primary_v2",
+      "source_workflows": [
+        "brca/internal",
+        "brca/apollo"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/brca_tcga_scanb_v2/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/brca_tcga_scanb_v2/split.json"
+      },
+      "title": "BRCA corrected TCGA \u2192 brca_scanb",
+      "train_samples": 816,
+      "training_cohort": "brca_tcga_primary_v1"
+    },
+    "cll/dkfz": {
+      "bert_tpm": "${inputs}/research/final_results_runs/test_bulkrnabert/cll/prepared/tpm.csv",
+      "classes": [
+        "mutated",
+        "unmutated"
+      ],
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repets_new/ighv/corrected/Omiclass_IGHV_corrected_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repets_new/ighv/no_correction/Omiclass_IGHV_no_correction_no_correction_seed80/config.freeze.yaml"
+      },
+      "donor_overlap_policy": "preserve_original_sample_protocol",
+      "expression": "${inputs}/research/experiments/ighv_expanded_cohort/data/counts.csv",
+      "external": {
+        "cohort_column": "cohort",
+        "cohort_value": "DKFZ",
+        "core_tpm": "${inputs}/research/final_results_runs/ighv/tpm_merged_with_dkfz.csv",
+        "counts": "${inputs}/research/experiments/ighv_expanded_cohort/data/dkfz_counts.csv",
+        "expected_labelled": 113,
+        "expected_samples": 122,
+        "label_column": "IGHV",
+        "label_map": {
+          "M": "mutated",
+          "U": "unmutated"
+        },
+        "label_metadata": "${metadata}/cll_drugs/DKFZ/data/patmeta.csv",
+        "metadata": "${metadata}/research/final_results_runs/ighv/meta_merged_with_dkfz.csv",
+        "provenance": "${inputs}/research/experiments/dkfz_external/README.md",
+        "tpm": "${inputs}/research/experiments/ighv_expanded_cohort/data/dkfz_tpm.csv"
+      },
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/full/Omiclass_IGHV_BulkFormer-20260706-164356/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/supervised/Omiclass_IGHV_BulkFormer_supervised-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/supervised_pca/Omiclass_IGHV_BulkFormer_supervised_pca-20260713-091107/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/full/Omiclass_IGHV_BulkRNABert-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/supervised/Omiclass_IGHV_BulkRNABert_supervised-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/supervised_pca/Omiclass_IGHV_BulkRNABert_supervised_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/full/Omiclass_IGHV_CellFM-20260717-041043/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/supervised/Omiclass_IGHV_CellFM_supervised-20260717-110759/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/supervised_pca/Omiclass_IGHV_CellFM_supervised_pca-20260717-143214/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/full/Omiclass_IGHV_CellFM-20260902-043126/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/supervised/Omiclass_IGHV_CellFM_supervised-20260902-092141/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/supervised_pca/Omiclass_IGHV_CellFM_supervised_pca-20260902-122444/config.freeze.yaml"
+        }
+      },
+      "label": "ighv_mut",
+      "legacy": "CLLmap",
+      "metadata": "${metadata}/research/final_results_runs/ighv/filtered_meta_ighv.csv",
+      "metadata_columns": [
+        "",
+        "cohort",
+        "age",
+        "sex",
+        "ighv_mut"
+      ],
+      "metadata_sample_count": 625,
+      "metadata_sha256": "eb057e827472e7ec8f1bf5692ba140ccc9fa1b98c5a8b52e0b8c16c6853a88d3",
+      "patient_column": null,
+      "private_protocol": {
+        "path": "${inputs}/protocols/cll_protocol.json",
+        "required": true,
+        "sha256": "604ddb7556ba304656d3921e4c0a2a1b6f2d452a42c629040b7798d3f758914d"
+      },
+      "protocol": "frozen_external",
+      "provenance": [
+        "${inputs}/research/manuscript_figures/results_map.json"
+      ],
+      "raw_classes": [
+        "mutated",
+        "unmutated"
+      ],
+      "split": {
+        "holdout": null,
+        "kind": "native"
+      },
+      "title": "CLL-map \u2192 DKFZ"
+    },
+    "cll/internal": {
+      "bert_tpm": "${inputs}/research/final_results_runs/test_bulkrnabert/cll/prepared/tpm.csv",
+      "classes": [
+        "mutated",
+        "unmutated"
+      ],
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "limma": "final_results_runs/repets_new/ighv/corrected/Omiclass_IGHV_corrected_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repets_new/ighv/no_correction/Omiclass_IGHV_no_correction_no_correction_seed80/config.freeze.yaml"
+      },
+      "donor_overlap_policy": "preserve_original_sample_protocol",
+      "expression": "${inputs}/research/experiments/ighv_expanded_cohort/data/counts.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/full/Omiclass_IGHV_BulkFormer-20260706-164356/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/supervised/Omiclass_IGHV_BulkFormer_supervised-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/supervised_pca/Omiclass_IGHV_BulkFormer_supervised_pca-20260713-091107/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/full/Omiclass_IGHV_BulkRNABert-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/supervised/Omiclass_IGHV_BulkRNABert_supervised-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/supervised_pca/Omiclass_IGHV_BulkRNABert_supervised_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/full/Omiclass_IGHV_CellFM-20260717-041043/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/supervised/Omiclass_IGHV_CellFM_supervised-20260717-110759/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/supervised_pca/Omiclass_IGHV_CellFM_supervised_pca-20260717-143214/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/full/Omiclass_IGHV_CellFM-20260902-043126/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/supervised/Omiclass_IGHV_CellFM_supervised-20260902-092141/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/supervised_pca/Omiclass_IGHV_CellFM_supervised_pca-20260902-122444/config.freeze.yaml"
+        }
+      },
+      "label": "ighv_mut",
+      "legacy": "CLLmap",
+      "metadata": "${metadata}/research/final_results_runs/ighv/filtered_meta_ighv.csv",
+      "metadata_columns": [
+        "",
+        "cohort",
+        "age",
+        "sex",
+        "ighv_mut"
+      ],
+      "metadata_sample_count": 625,
+      "metadata_sha256": "eb057e827472e7ec8f1bf5692ba140ccc9fa1b98c5a8b52e0b8c16c6853a88d3",
+      "patient_column": null,
+      "private_protocol": {
+        "path": "${inputs}/protocols/cll_protocol.json",
+        "required": true,
+        "sha256": "604ddb7556ba304656d3921e4c0a2a1b6f2d452a42c629040b7798d3f758914d"
+      },
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/manuscript_figures/results_map.json"
+      ],
+      "raw_classes": [
+        "mutated",
+        "unmutated"
+      ],
+      "split": {
+        "holdout": null,
+        "kind": "native"
+      },
+      "title": "CLL-map internal"
+    },
+    "covid/gse156063": {
+      "bert_tpm": "${inputs}/data/covid_gse152075_gse156063/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 14350,
+        "minimum_required": 18000,
+        "supported": false,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "negative",
+        "positive"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": "covid_gse156063",
+      "evaluation_samples": 234,
+      "expression": "${inputs}/data/covid_gse152075_gse156063/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "covid",
+      "metadata": "${metadata}/data/covid_gse152075_gse156063/metadata.csv",
+      "model_blockers": {
+        "bulkrnabert": "Native BulkRNABert requires 18000 vocabulary genes; prepared measured schema covers 14350 of 19062. No threshold is relaxed or missing gene measurements invented."
+      },
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/covid_gse152075/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "negative",
+        "positive"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/covid_gse152075_gse156063/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/covid_gse152075_gse156063/split.json"
+      },
+      "title": "COVID covid_gse152075 \u2192 covid_gse156063",
+      "train_samples": 484,
+      "training_cohort": "covid_gse152075"
+    },
+    "covid/internal": {
+      "bert_tpm": "${inputs}/data/covid_gse152075/processed/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 17573,
+        "minimum_required": 18000,
+        "supported": false,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "negative",
+        "positive"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/covid_gse152075/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "covid",
+      "metadata": "${metadata}/data/covid_gse152075/processed/metadata.csv",
+      "model_blockers": {
+        "bulkrnabert": "Native BulkRNABert requires 18000 vocabulary genes; prepared measured schema covers 17573 of 19062. No threshold is relaxed or missing gene measurements invented."
+      },
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/covid_gse152075/README.md"
+      ],
+      "raw_classes": [
+        "negative",
+        "positive"
+      ],
+      "split": {
+        "kind": "native"
+      },
+      "title": "COVID internal holdout",
+      "train_samples": 484,
+      "training_cohort": "covid_gse152075"
+    },
+    "heart/gse116250": {
+      "bert_tpm": "${inputs}/data/heart_magnet_gse116250/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18655,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "DCM",
+        "non-failing"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 19
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": "heart_gse116250",
+      "evaluation_samples": 51,
+      "expression": "${inputs}/data/heart_magnet_gse116250/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "heart",
+      "metadata": "${metadata}/data/heart_magnet_gse116250/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/heart_magnet/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "DCM",
+        "non-failing"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/heart_magnet_gse116250/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/heart_magnet_gse116250/split.json"
+      },
+      "title": "HEART heart_magnet \u2192 heart_gse116250",
+      "train_samples": 332,
+      "training_cohort": "heart_magnet"
+    },
+    "heart/internal": {
+      "bert_tpm": "${inputs}/data/heart_magnet/processed/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18655,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "DCM",
+        "non-failing"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_GRCh37_hg19.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 19
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/heart_magnet/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "heart",
+      "metadata": "${metadata}/data/heart_magnet/processed/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/heart_magnet/README.md"
+      ],
+      "raw_classes": [
+        "DCM",
+        "non-failing"
+      ],
+      "split": {
+        "kind": "native"
+      },
+      "title": "HEART internal holdout",
+      "train_samples": 332,
+      "training_cohort": "heart_magnet"
+    },
+    "ibd/gse235236": {
+      "bert_tpm": null,
+      "classes": [
+        "Crohn's disease",
+        "Ulcerative colitis"
+      ],
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "experiments/non_cancer_ibd/runs/20261104T163844Z_ded76352/external2_limma_seed80/Omiclass_IBD_external2_limma_seed80-20261104-183846/config.freeze.yaml",
+        "none": "experiments/non_cancer_ibd/runs/20261104T163844Z_ded76352/external2_none_seed80/Omiclass_IBD_external2_none_seed80-20261104-183846/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_counts.parquet",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml"
+        }
+      },
+      "label": "class",
+      "legacy": "ibd",
+      "metadata": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_metadata.csv",
+      "metadata_columns": [
+        "gsm",
+        "class",
+        "age",
+        "sex",
+        "cohort"
+      ],
+      "metadata_sample_count": 903,
+      "metadata_sha256": "268bcd241e47c5baecd52a99f61479bc2057c61534ca7e32a14110f7547f571f",
+      "patient_column": null,
+      "prediction_policy": "Every source configuration; source-selected winner and all its saved candidates; no target fitting or selection.",
+      "prepared_only_profiles": [],
+      "previous_training_protocol": "holdout",
+      "protocol": "prediction_only",
+      "provenance": [
+        "${inputs}/research/experiments/non_cancer_ibd/METHODS.md"
+      ],
+      "raw_classes": [
+        "0",
+        "1"
+      ],
+      "source_workflows": [
+        "ibd/internal",
+        "ibd/ibdmdb"
+      ],
+      "split": {
+        "holdout": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_holdout.txt",
+        "kind": "native"
+      },
+      "title": "IBD MSCCR \u2192 GSE235236"
+    },
+    "ibd/ibdmdb": {
+      "bert_tpm": null,
+      "classes": [
+        "Crohn's disease",
+        "Ulcerative colitis"
+      ],
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "experiments/non_cancer_ibd/runs/20261104T163844Z_ded76352/external1_limma_seed80/Omiclass_IBD_external1_limma_seed80-20261104-183846/config.freeze.yaml",
+        "none": "experiments/non_cancer_ibd/runs/20261104T163844Z_ded76352/external1_none_seed80/Omiclass_IBD_external1_none_seed80-20261104-183846/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_counts.parquet",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml"
+        }
+      },
+      "label": "class",
+      "legacy": "ibd",
+      "metadata": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_metadata.csv",
+      "metadata_columns": [
+        "gsm",
+        "class",
+        "age",
+        "sex",
+        "cohort"
+      ],
+      "metadata_sample_count": 923,
+      "metadata_sha256": "53e69c89269d393ec2cbd4aa8d1d669890fae4e09b6ad8eb6db252582dabaafa",
+      "patient_column": null,
+      "prepared_only_profiles": [],
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/experiments/non_cancer_ibd/METHODS.md"
+      ],
+      "raw_classes": [
+        "0",
+        "1"
+      ],
+      "split": {
+        "holdout": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_holdout.txt",
+        "kind": "native"
+      },
+      "title": "IBD MSCCR \u2192 IBDMDB (GSE111889)"
+    },
+    "ibd/internal": {
+      "bert_tpm": null,
+      "classes": [
+        "Crohn's disease",
+        "Ulcerative colitis"
+      ],
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "experiments/non_cancer_ibd/runs/20261104T163844Z_ded76352/internal_none_seed80/Omiclass_IBD_internal_none_seed80-20261104-183846/config.freeze.yaml"
+      },
+      "expression": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_counts.parquet",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/cll/output/pca/Omiclass_IGHV_BulkFormer_pca-20260713-080732/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/cll/output/pca/Omiclass_IGHV_BulkRNABert_pca-20260916-140808/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260717-131935/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/cll/output/pca/Omiclass_IGHV_CellFM_pca-20260902-112753/config.freeze.yaml"
+        }
+      },
+      "label": "class",
+      "legacy": "ibd",
+      "metadata": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_metadata.csv",
+      "metadata_columns": [
+        "gsm",
+        "class",
+        "age",
+        "sex",
+        "cohort"
+      ],
+      "metadata_sample_count": 855,
+      "metadata_sha256": "c2cc34d9fb19c9d3933610bf62db621d92b971e1c055e6cfeacc267a7b91da6b",
+      "patient_column": null,
+      "prepared_only_profiles": [],
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/research/experiments/non_cancer_ibd/METHODS.md"
+      ],
+      "raw_classes": [
+        "0",
+        "1"
+      ],
+      "split": {
+        "holdout": null,
+        "kind": "native"
+      },
+      "title": "IBD MSCCR internal"
+    },
+    "ra/internal": {
+      "bert_tpm": null,
+      "blocked_reason": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required.",
+      "classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": false,
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/ra_strap/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "ra",
+      "metadata": "${metadata}/data/ra_strap/processed/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/ra_strap/README.md"
+      ],
+      "raw_classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "split": {
+        "kind": "native"
+      },
+      "title": "RA internal holdout",
+      "train_samples": null,
+      "training_cohort": "ra_strap"
+    },
+    "ra/peac": {
+      "bert_tpm": null,
+      "blocked_reason": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required.",
+      "classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": false,
+      "evaluation_cohort": "ra_peac",
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/ra_strap_peac/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "ra",
+      "metadata": "${metadata}/data/ra_strap_peac/metadata.csv",
+      "patient_column": "patient_id",
+      "prediction_policy": "Every source configuration; source-selected winner and all its saved candidates; no target fitting or selection.",
+      "previous_training_protocol": "holdout",
+      "protocol": "prediction_only",
+      "provenance": [
+        "${inputs}/data/ra_strap/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "source_workflows": [
+        "ra/internal",
+        "ra/r4ra"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/ra_strap_peac/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/ra_strap_peac/split.json"
+      },
+      "title": "RA ra_strap \u2192 ra_peac",
+      "train_samples": null,
+      "training_cohort": "ra_strap"
+    },
+    "ra/r4ra": {
+      "bert_tpm": null,
+      "blocked_reason": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required.",
+      "classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": false,
+      "evaluation_cohort": "ra_r4ra",
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/ra_strap_r4ra/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "ra",
+      "metadata": "${metadata}/data/ra_strap_r4ra/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/ra_strap/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "fibroid",
+        "lymphoid",
+        "myeloid"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/ra_strap_r4ra/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/ra_strap_r4ra/split.json"
+      },
+      "title": "RA ra_strap \u2192 ra_r4ra",
+      "train_samples": null,
+      "training_cohort": "ra_strap"
+    },
+    "ucec/cptac": {
+      "bert_tpm": "${inputs}/data/ucec_tcga_cptac/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 18990,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "MSI-H",
+        "MSS"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": "cohort",
+          "covariates_path": null,
+          "design_columns": [],
+          "method": [
+            "batch"
+          ]
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": null,
+      "cpu_profiles": {
+        "limma": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml",
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": "ucec_cptac",
+      "evaluation_samples": 94,
+      "expression": "${inputs}/data/ucec_tcga_cptac/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "log1p_tpm",
+      "label": "label",
+      "legacy": "ucec",
+      "metadata": "${metadata}/data/ucec_tcga_cptac/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/ucec_tcga/README.md",
+        "Benchmark evaluation rule: external correction uses the observed cohort column as batch; no outcome or borrowed clinical covariates in the correction design."
+      ],
+      "raw_classes": [
+        "MSI-H",
+        "MSS"
+      ],
+      "split": {
+        "holdout": "${inputs}/data/ucec_tcga_cptac/hold_out.txt",
+        "kind": "fixed",
+        "source": "${inputs}/data/ucec_tcga_cptac/split.json"
+      },
+      "title": "UCEC ucec_tcga \u2192 ucec_cptac",
+      "train_samples": 336,
+      "training_cohort": "ucec_tcga"
+    },
+    "ucec/internal": {
+      "bert_tpm": "${inputs}/data/ucec_tcga/processed/tpm.csv",
+      "bert_vocabulary_coverage": {
+        "matched_genes": 19062,
+        "minimum_required": 18000,
+        "supported": true,
+        "vocabulary_genes": 19062
+      },
+      "classes": [
+        "MSI-H",
+        "MSS"
+      ],
+      "config_overrides": {
+        "batch_correction": {
+          "batch_column": null,
+          "covariates_path": null,
+          "design_columns": [],
+          "method": []
+        },
+        "bulkformer": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "de": {
+          "covariates": [],
+          "include_batch_correction": false
+        },
+        "normalization": {
+          "gene_lengths_path": "${annotations}/gencode_v34_GRCh38_hg38.csv"
+        },
+        "project": {
+          "cluster_column": "label",
+          "version": 38
+        }
+      },
+      "correction_na": "Internal evaluation: uncorrected only under the benchmark evaluation rule.",
+      "cpu_profiles": {
+        "none": "final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/config.freeze.yaml"
+      },
+      "data_ready": true,
+      "evaluation_cohort": null,
+      "evaluation_samples": null,
+      "expression": "${inputs}/data/ucec_tcga/processed/expression.csv",
+      "gpu_profiles": {
+        "bulkformer": {
+          "full": "final_results_runs/test_bulkformer/ball/output/full/Omiclass_B_all_bulkformer-20260710-145316/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkformer/ball/output/pca/Omiclass_B_all_bulkformer_pca-20260713-165136/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkformer/ball/output/supervised/Omiclass_B_all_bulkformer_supervised-20260713-221912/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkformer/ball/output/supervised_pca/Omiclass_B_all_bulkformer_supervised_pca-20260714-012928/config.freeze.yaml"
+        },
+        "bulkrnabert": {
+          "full": "final_results_runs/test_bulkrnabert/ball/output/full/Omiclass_B_all_BulkRNABert-20260916-141209/config.freeze.yaml",
+          "pca": "final_results_runs/test_bulkrnabert/ball/output/pca/Omiclass_B_all_BulkRNABert_pca-20260916-141209/config.freeze.yaml",
+          "supervised": "final_results_runs/test_bulkrnabert/ball/output/supervised/Omiclass_B_all_BulkRNABert_supervised-20260916-141212/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_bulkrnabert/ball/output/supervised_pca/Omiclass_B_all_BulkRNABert_supervised_pca-20260916-141214/config.freeze.yaml"
+        },
+        "cellfm_1view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260715-123655/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260716-082542/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260715-123650/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260716-175355/config.freeze.yaml"
+        },
+        "cellfm_20view": {
+          "full": "final_results_runs/test_cellfm/ball/output/full/Omiclass_B_all_CellFM-20260901-104123/config.freeze.yaml",
+          "pca": "final_results_runs/test_cellfm/ball/output/pca/Omiclass_B_all_CellFM_pca-20260901-104123/config.freeze.yaml",
+          "supervised": "final_results_runs/test_cellfm/ball/output/supervised/Omiclass_B_all_CellFM_supervised-20260901-104123/config.freeze.yaml",
+          "supervised_pca": "final_results_runs/test_cellfm/ball/output/supervised_pca/Omiclass_B_all_CellFM_supervised_pca-20260901-184121/config.freeze.yaml"
+        }
+      },
+      "input_units": "counts",
+      "label": "label",
+      "legacy": "ucec",
+      "metadata": "${metadata}/data/ucec_tcga/processed/metadata.csv",
+      "patient_column": "patient_id",
+      "protocol": "holdout",
+      "provenance": [
+        "${inputs}/data/ucec_tcga/README.md"
+      ],
+      "raw_classes": [
+        "MSI-H",
+        "MSS"
+      ],
+      "split": {
+        "kind": "native"
+      },
+      "title": "UCEC internal holdout",
+      "train_samples": 336,
+      "training_cohort": "ucec_tcga"
+    }
+  }
+}

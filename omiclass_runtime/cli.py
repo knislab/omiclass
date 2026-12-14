@@ -1,0 +1,199 @@
+"""Portable local/container/Slurm commands. Planning and status do not fit."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from .config import ROOTS,load,activate
+from .io import atomic,identity,read
+
+
+def checked_graph(path):
+    graph=read(path)
+    if graph.get('identity')!=identity({k:v for k,v in graph.items() if k!='identity'}):
+        raise ValueError('Execution plan checksum/identity differs')
+    return graph
+
+
+def parser():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--config',type=Path)
+    p.add_argument('--root',action='append',default=[],metavar='NAME=/ABSOLUTE/PATH')
+    p.add_argument('--run-tag')
+    sub=p.add_subparsers(dest='command',required=True)
+    plan=sub.add_parser('plan',help='Offline native execution DAG; default prints summary only')
+    for flag in ('task','seed','lane','backend','classifier','configuration','stage'):
+        plan.add_argument('--'+flag,action='append',type=int if flag=='seed' else str)
+    plan.add_argument('--output',type=Path)
+    plan.add_argument('--json',action='store_true')
+    plan.add_argument('--prediction-only',action='store_true',help='Consume certified source fits; never schedule missing source training')
+    status=sub.add_parser('status',help='Read-only progress and scheduler accounting')
+    status.add_argument('--manifest',type=Path,required=True)
+    status.add_argument('--scheduler',action='store_true');status.add_argument('--storage',action='store_true')
+    status.add_argument('--json',action='store_true')
+    status.add_argument('--verify',action='store_true',help='Hash scientific payloads and transitive dependencies read-only')
+    worker=sub.add_parser('worker',help='Execute exactly one planned stage')
+    worker.add_argument('--manifest',type=Path,required=True)
+    group=worker.add_mutually_exclusive_group(required=True)
+    group.add_argument('--node');group.add_argument('--bucket',type=Path)
+    worker.add_argument('--index',type=int)
+    local=sub.add_parser('run-local',help='Execute a planned graph in separate local workers')
+    local.add_argument('--manifest',type=Path,required=True)
+    local.add_argument('--execute',action='store_true',help='Without this flag, only show planned workers')
+    slurm=sub.add_parser('slurm',help='Prepare submission scripts, or explicitly submit arrays')
+    slurm.add_argument('--manifest',type=Path,required=True);slurm.add_argument('--directory',type=Path)
+    slurm.add_argument('--submit',action='store_true');slurm.add_argument('--retry',action='store_true')
+    slurm.add_argument('--retry-stale',action='store_true',help='Explicitly include unverified stale workers; execution locks still reject live duplicates')
+    inventory=sub.add_parser('inventory',help='External dependency manifest, with no patient data')
+    inventory.add_argument('--output',type=Path)
+    preflight=sub.add_parser('preflight',help='Read-only schema/hash/runtime compatibility checks')
+    preflight.add_argument('--task',action='append');preflight.add_argument('--backend',action='append',choices=('cpu','bulkformer','cellfm','bulkrnabert'))
+    preflight.add_argument('--hash',action='store_true');preflight.add_argument('--environment',action='store_true')
+    preflight.add_argument('--gpu',action='store_true')
+    storage=sub.add_parser('storage',help='Retained bytes/file counts; optional managed-run cleanup')
+    storage.add_argument('--manifest',type=Path,required=True)
+    storage.add_argument('--cleanup',action='store_true');storage.add_argument('--execute',action='store_true')
+    storage.add_argument('--policy',choices=('full','resume','prediction'))
+    fs=sub.add_parser('filesystem',help='Explicit small filesystem test or cross-node visibility check')
+    fs.add_argument('--path',type=Path,required=True)
+    fs.add_argument('--publish',action='store_true');fs.add_argument('--observe-sha256')
+    core=sub.add_parser('core',help='Ordinary local framework with optional portable directories')
+    core.add_argument('--expression',type=Path,required=True);core.add_argument('--options',type=Path,required=True)
+    core.add_argument('--manifest',type=Path,help='Save managed standalone plan for status/storage/retry')
+    return p
+
+
+def configuration(args):
+    overrides={}
+    for value in args.root:
+        key,sep,path=value.partition('=')
+        if not sep or key not in ROOTS:raise ValueError('--root requires NAME=/ABSOLUTE/PATH')
+        overrides.setdefault('roots',{})[key]=path
+    if args.run_tag:overrides['run_tag']=args.run_tag
+    return load(args.config,overrides)
+
+
+def emit(value):
+    print(json.dumps(value,indent=2,sort_keys=True,default=str))
+
+
+def main(argv=None):
+    args=parser().parse_args(argv)
+    try:
+        if args.command in ('status','worker','run-local','slurm','storage'):
+            graph=checked_graph(args.manifest);config=graph['config']
+        else:config=configuration(args)
+        if args.command=='plan':
+            from .graph import build
+            graph=build(config,tasks=args.task,seeds=args.seed,lanes=args.lane,backends=args.backend,
+                classifiers=args.classifier,configurations=args.configuration,stages=args.stage,prediction_only=args.prediction_only)
+            if args.output:
+                from .stages import initialize
+                from .config import owned
+                with activate(config):initialize(config);atomic(owned(args.output),graph)
+            if args.json:emit(graph)
+            else:
+                from collections import Counter
+                emit(dict(identity=graph['identity'],nodes=len(graph['nodes']),
+                    stages=dict(Counter(n['stage'] for n in graph['nodes'])),
+                    availability=dict(Counter(n['availability'] for n in graph['nodes'])),
+                    tasks=graph['tasks'],seeds=graph['seeds'],manifest=str(args.output) if args.output else None))
+        elif args.command=='worker':
+            node=args.node
+            if args.bucket:
+                bucket=read(args.bucket)
+                if args.index is None or not 0<=args.index<len(bucket['nodes']):raise ValueError('Array index outside planned bucket')
+                node=bucket['nodes'][args.index]
+            from .stages import run_node
+            emit(run_node(graph,node))
+        elif args.command=='status':
+            from .status import summarize,terminal
+            result=summarize(graph,query_scheduler=args.scheduler,storage=args.storage,verify=args.verify)
+            emit(result) if args.json else print(terminal(result))
+        elif args.command=='run-local':
+            from .slurm import local_command
+            from .stages import initialize
+            if args.execute:initialize(config)
+            failed=[]
+            for node in graph['nodes']:
+                if node['availability']=='blocked':
+                    failed.append(node['id']);continue
+                if node.get('consume_only'):
+                    if args.execute:
+                        from .stages import run_node
+                        try:run_node(graph,node['id'])
+                        except Exception as exc:
+                            failed.append(node['id']);print(str(exc),file=sys.stderr)
+                    else:print('Verify certified source prerequisite: '+node['id'])
+                    continue
+                # Stage boundaries are processes; in-process callbacks never switch
+                # Python/R/JAX environments or reuse mutable RNG/module state.
+                local_config=dict(config)
+                if config.get('runtime','local')=='local':
+                    local_config['commands']=dict(config.get('commands',{}),python=sys.executable)
+                cmd=local_command(local_config,node,args.manifest)
+                if args.execute:
+                    env=dict(os.environ)
+                    if 'CUDA_VISIBLE_DEVICES' in env:env['APPTAINERENV_CUDA_VISIBLE_DEVICES']=env['CUDA_VISIBLE_DEVICES']
+                    response=subprocess.run(cmd,env=env)
+                    if response.returncode:failed.append(node['id'])
+                else:print(__import__('shlex').join(cmd))
+            if args.execute:
+                emit(dict(failed_or_blocked=failed,entire_requested_graph_complete=not failed))
+                return 1 if failed else 0
+        elif args.command=='slurm':
+            from .slurm import submit
+            retry=None
+            if args.retry:
+                from .status import summarize
+                eligible={n['id'] for n in graph['nodes'] if n['availability']!='blocked'}
+                retry={n['id'] for n in summarize(graph,query_scheduler=args.submit)['nodes']
+                       if n['status'] in ('failed','interrupted','invalid') or
+                          (n['status']=='blocked' and n['id'] in eligible) or
+                          (args.retry_stale and n['status']=='stale_or_unverified') or
+                          (n['status']=='pending' and not n.get('slurm_job_id'))}
+            directory=args.directory or Path(config['roots']['intermediates'])/config['run_tag']/'slurm'
+            from .stages import initialize
+            from .config import owned
+            with activate(config):
+                initialize(config)
+                emit(submit(graph,args.manifest,owned(directory),execute=args.submit,retry_ids=retry))
+        elif args.command=='inventory':
+            from .assets import inventory
+            result=inventory(config)
+            if args.output:atomic(args.output,result)
+            else:emit(result)
+        elif args.command=='preflight':
+            from .assets import validate
+            result=validate(config,tasks=args.task,backends=args.backend,hash_files=args.hash)
+            if args.environment:
+                from .preflight import environment
+                result['environment']=environment(config,args.backend,args.gpu)
+            emit(result)
+            return 0 if result['valid'] and not result['blockers'] and result.get('environment',{}).get('valid',True) else 2
+        elif args.command=='storage':
+            from .storage import cleanup,report
+            emit(cleanup(config,graph,execute=args.execute,policy=args.policy) if args.cleanup else report(config,graph))
+        elif args.command=='filesystem':
+            from .filesystem import probe,publish,observe
+            emit(publish(args.path) if args.publish else observe(args.path,args.observe_sha256) if args.observe_sha256 else probe(args.path))
+        elif args.command=='core':
+            from .stages import initialize,run_node
+            from .standalone import plan
+            with activate(config):
+                initialize(config)
+                graph=plan(config,args.expression,read(args.options))
+                manifest=args.manifest or Path(config['roots']['intermediates'])/config['run_tag']/'standalone'/graph['nodes'][0]['key']/'graph.json'
+                from .config import owned
+                atomic(owned(manifest),graph)
+                result=run_node(graph,graph['nodes'][0]['id'])
+                emit(dict(manifest=str(manifest),**result))
+        return 0
+    except Exception as exc:
+        print(type(exc).__name__+': '+str(exc),file=sys.stderr)
+        return 2
+    except __import__('omiclass_runtime.signals',fromlist=['InterruptedRun']).InterruptedRun as exc:
+        print(str(exc),file=sys.stderr)
+        return 75

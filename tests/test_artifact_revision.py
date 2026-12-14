@@ -185,6 +185,8 @@ def test_three_heads_share_one_extraction_and_fail_on_changed_audit(tmp_path,mon
 
 def test_reference_input_has_one_physical_copy_and_per_seed_training_ids(tmp_path,monkeypatch):
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'full_runs'))
+    from _shared import common
+    monkeypatch.setattr(common,'HOME',tmp_path)
     from _shared.references import prepare_input
     from _shared.verification import verify_shared_dependencies
     source=tmp_path/'source.csv'

@@ -1,6 +1,7 @@
 # generic-classifier/config/schema.py
 from __future__ import annotations
 from pathlib import Path
+import sys
 from typing import List, Optional, Union, Literal, Dict
 from pydantic import BaseModel, Field, model_validator, field_validator, model_serializer, ConfigDict
 
@@ -155,7 +156,7 @@ class BulkRNABertCfg(BaseModel):
     checkpoint_directory: Optional[Path] = None
     vocabulary_path: Optional[Path] = None
     python_executable: Path = Field(
-        default_factory=lambda: Path.home() / ".conda/envs/bulkrnabert/bin/python"
+        default_factory=lambda: Path(sys.executable)
     )
     tpm_input_path: Optional[Path] = None
     cache_dir: Path = Path("final_results_runs/test_bulkrnabert/cache")

@@ -1,6 +1,7 @@
 # omiclass/pipeline/runner.py
 from __future__ import annotations
 from datetime import datetime
+from uuid import uuid4
 
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ def run_pipeline(
 
     if not has_leaderboard(project_out_dir):
         proj_name = cfg.project.name
-        ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+        ts = datetime.now().strftime("%Y%m%d-%H%M%S-%f") + '-' + uuid4().hex[:8]
         out_dir = project_out_dir / f"{proj_name}-{ts}"
 
         split_dir = getattr(cfg.project, "split_data_dir", None)

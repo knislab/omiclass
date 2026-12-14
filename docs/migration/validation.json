@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "runs": [
+    {
+      "name": "core regression",
+      "tests": 788,
+      "passed": 787,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 1,
+      "seconds": 246.521
+    },
+    {
+      "name": "article regression",
+      "tests": 252,
+      "passed": 252,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 367.904
+    },
+    {
+      "name": "native exact fSVA",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 20.448
+    },
+    {
+      "name": "final scientific regression",
+      "tests": 36,
+      "passed": 36,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 42.721
+    },
+    {
+      "name": "final operational regression",
+      "tests": 19,
+      "passed": 19,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 35.229
+    },
+    {
+      "name": "final portable combined suite",
+      "tests": 28,
+      "passed": 28,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "seconds": 47.009
+    }
+  ],
+  "bert_bootstrap_and_precision_contract": {
+    "passed": 16,
+    "seconds": 19.69,
+    "gpu_tested": false
+  },
+  "clean_checkout": {
+    "status": "passed",
+    "files": 359,
+    "elapsed_seconds": 126.90734340099152,
+    "checkout_contains_datasets": false,
+    "historical_results_copied": false,
+    "runtime_source_read_only": true,
+    "dependency_provisioning": "existing scientific dependencies via system-site-packages; offline wheel install",
+    "steps": [
+      {
+        "name": "wheel",
+        "returncode": 0
+      },
+      {
+        "name": "venv",
+        "returncode": 0
+      },
+      {
+        "name": "install",
+        "returncode": 0
+      },
+      {
+        "name": "installed-import",
+        "returncode": 0
+      },
+      {
+        "name": "readonly-plan",
+        "returncode": 0
+      },
+      {
+        "name": "readonly-tests",
+        "returncode": 0
+      }
+    ],
+    "readonly_tests_passed": 176,
+    "readonly_test_warnings": 2
+  },
+  "source_only_build_contexts": {
+    "bulkformer": {
+      "source_files": 4,
+      "audited_hashes_checked": true,
+      "weights_copied": false
+    },
+    "cellfm": {
+      "source_files": 7,
+      "audited_hashes_checked": true,
+      "weights_copied": false
+    },
+    "bulkrnabert": {
+      "source_files": 25,
+      "audited_hashes_checked": true,
+      "weights_copied": false
+    }
+  },
+  "static_checks": {
+    "python_parsing": "passed",
+    "json_parsing": "passed",
+    "diff_whitespace": "passed",
+    "generated_slurm_bash_syntax": "passed"
+  },
+  "docker": {
+    "build_attempted": true,
+    "built": false,
+    "reason": "Docker daemon socket permission denied before build"
+  },
+  "gpu": {
+    "available": false,
+    "scope": "host PyTorch device discovery; no GPU inference"
+  },
+  "real_slurm_submissions": 0,
+  "production_benchmarks": 0,
+  "commits": 0,
+  "pushes": 0,
+  "suite_counts_overlap": true,
+  "core_skip_note": "Native exact fSVA requires explicit library; exercised separately with 2 passing tests"
+}

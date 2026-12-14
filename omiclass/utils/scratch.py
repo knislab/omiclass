@@ -18,8 +18,8 @@ def validate_root(root):
         mount = Path(head.split()[4].replace('\\040', ' '))
         if root == mount or root.is_relative_to(mount):
             matches.append((len(str(mount)), tail.split()[0]))
-    if matches and max(matches)[1] in {'nfs', 'nfs4'}:
-        raise ValueError('Fitting scratch must be node-local, not NFS: ' + str(root))
+    if matches and max(matches)[1] in {'nfs', 'nfs4', 'lustre', 'gpfs', 'beegfs', 'cifs'}:
+        raise ValueError('Fitting scratch must be node-local, not a shared filesystem: ' + str(root))
 
 
 def cleanup(directory):

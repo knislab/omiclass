@@ -1,0 +1,61 @@
+{
+  "source_root": "/REPLACE_WITH_SOURCE_CHECKOUT",
+  "roots": {
+    "inputs": "/REPLACE_WITH_EXTERNAL_WORKSPACE/inputs",
+    "metadata": "/REPLACE_WITH_EXTERNAL_WORKSPACE/metadata",
+    "annotations": "/REPLACE_WITH_EXTERNAL_WORKSPACE/annotations",
+    "models": "/REPLACE_WITH_EXTERNAL_WORKSPACE/models",
+    "results": "/REPLACE_WITH_EXTERNAL_WORKSPACE/results",
+    "intermediates": "/REPLACE_WITH_EXTERNAL_WORKSPACE/intermediates",
+    "artifacts": "/REPLACE_WITH_EXTERNAL_WORKSPACE/artifacts",
+    "cache": "/REPLACE_WITH_EXTERNAL_WORKSPACE/cache",
+    "checkpoints": "/REPLACE_WITH_EXTERNAL_WORKSPACE/checkpoints",
+    "scratch": "/REPLACE_WITH_NODE_LOCAL_SCRATCH/omiclass",
+    "logs": "/REPLACE_WITH_EXTERNAL_WORKSPACE/logs"
+  },
+  "run_tag": "biu_fresh_v1",
+  "retention": "resume",
+  "hardlinks": "auto",
+  "runtime": "apptainer",
+  "resources": {
+    "default": {
+      "cpus": 4,
+      "memory": "16G",
+      "time": "04:00:00",
+      "warning_seconds": 120,
+      "partition": "REPLACE_WITH_CPU_PARTITION",
+      "account": "REPLACE_WITH_ACCOUNT"
+    },
+    "extract": {
+      "cpus": 4,
+      "memory": "32G",
+      "time": "04:00:00"
+    },
+    "scheduler": {
+      "array_size": 1000,
+      "array_concurrency": 8,
+      "max_concurrent_jobs": 16
+    },
+    "bulkformer": {
+      "partition": "REPLACE_WITH_GPU_PARTITION",
+      "gpus": 1,
+      "scratch_minimum_gib": 10
+    },
+    "cellfm": {
+      "partition": "REPLACE_WITH_GPU_PARTITION",
+      "gpus": 1,
+      "scratch_minimum_gib": 10
+    },
+    "bulkrnabert": {
+      "partition": "REPLACE_WITH_GPU_PARTITION",
+      "gpus": 1,
+      "scratch_minimum_gib": 10
+    }
+  },
+  "images": {
+    "omiclass-cpu": "/REPLACE_WITH_IMAGE_DIRECTORY/omiclass-cpu-biu-v1.sif",
+    "omiclass-bulkformer": "/REPLACE_WITH_IMAGE_DIRECTORY/omiclass-bulkformer-biu-v1.sif",
+    "omiclass-cellfm": "/REPLACE_WITH_IMAGE_DIRECTORY/omiclass-cellfm-biu-v1.sif",
+    "omiclass-bulkrnabert": "/REPLACE_WITH_IMAGE_DIRECTORY/omiclass-bulkrnabert-biu-v1.sif"
+  }
+}

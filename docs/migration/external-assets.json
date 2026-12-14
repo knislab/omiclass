@@ -1,0 +1,1434 @@
+{
+  "historical_results_transferred": false,
+  "items": [
+    {
+      "destination": "${annotations}/gencode_GRCh37_hg19.csv",
+      "kind": "bulkformer_gene_lengths_path",
+      "properties": {
+        "bytes": 1731235,
+        "sha256": "5b657c56e09af3cc71c74c90cab971ccd65e76c6afd1c7181f87b71925c9319e"
+      },
+      "workflows": [
+        "aml/internal",
+        "aml/tcga",
+        "ball/gse181157",
+        "ball/internal",
+        "brca/apollo",
+        "brca/internal",
+        "brca/scanb",
+        "cll/dkfz",
+        "cll/internal",
+        "covid/gse156063",
+        "covid/internal",
+        "heart/gse116250",
+        "heart/internal",
+        "ra/internal",
+        "ra/peac",
+        "ra/r4ra",
+        "ucec/cptac",
+        "ucec/internal"
+      ]
+    },
+    {
+      "destination": "${annotations}/gencode_v34_GRCh38_hg38.csv",
+      "kind": "bulkformer_gene_lengths_path",
+      "properties": {
+        "bytes": 1783768,
+        "sha256": "b53b57a31ecc2fbf07e84d06f3928f95463921d585f08f23028178bbea299cef"
+      },
+      "workflows": [
+        "covid/gse156063",
+        "covid/internal",
+        "ra/internal",
+        "ra/peac",
+        "ra/r4ra",
+        "ucec/cptac",
+        "ucec/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2/processed/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "aml/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2/processed/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "aml/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2_tcga_laml/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "aml/tcga"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2_tcga_laml/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "aml/tcga"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2_tcga_laml/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "aml/tcga"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/aml_beataml2_tcga_laml/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "aml/tcga"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ball_stjude_gse181157/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ball/gse181157"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ball_stjude_gse181157/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ball/gse181157"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ball_stjude_gse181157/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "ball/gse181157"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ball_stjude_gse181157/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "ball/gse181157"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_scanb/processed/metadata.csv",
+      "kind": "prediction_metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_scanb/processed/tpm.csv",
+      "kind": "prediction_expression",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/counts.csv",
+      "kind": "foundation_counts",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_apollo_v2/train_counts.csv",
+      "kind": "de_training_counts",
+      "properties": {},
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_primary_v1/processed/expression.csv",
+      "kind": "de_training_counts",
+      "properties": {},
+      "workflows": [
+        "brca/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_primary_v1/processed/log1p_tpm.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "brca/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_primary_v1/processed/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "brca/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_scanb_v2/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_scanb_v2/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_scanb_v2/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_scanb_v2/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/brca_tcga_scanb_v2/train_counts.csv",
+      "kind": "de_training_counts",
+      "properties": {},
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075/processed/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "covid/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075/processed/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "covid/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075_gse156063/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "covid/gse156063"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075_gse156063/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "covid/gse156063"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075_gse156063/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "covid/gse156063"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/covid_gse152075_gse156063/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "covid/gse156063"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet/processed/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "heart/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet/processed/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "heart/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet_gse116250/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "heart/gse116250"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet_gse116250/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "heart/gse116250"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet_gse116250/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "heart/gse116250"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/heart_magnet_gse116250/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "heart/gse116250"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap/processed/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ra/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_peac/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_peac/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_peac/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_r4ra/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ra/r4ra"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_r4ra/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ra/r4ra"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ra_strap_r4ra/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "ra/r4ra"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga/processed/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ucec/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga/processed/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "ucec/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga_cptac/expression.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ucec/cptac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga_cptac/hold_out.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ucec/cptac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga_cptac/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "ucec/cptac"
+      ]
+    },
+    {
+      "destination": "${inputs}/data/ucec_tcga_cptac/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "ucec/cptac"
+      ]
+    },
+    {
+      "destination": "${inputs}/protocols/cll_protocol.json",
+      "kind": "private_cohort_protocol",
+      "properties": {
+        "sha256": "604ddb7556ba304656d3921e4c0a2a1b6f2d452a42c629040b7798d3f758914d"
+      },
+      "workflows": [
+        "cll/dkfz",
+        "cll/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/ighv_expanded_cohort/data/counts.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz",
+        "cll/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/ighv_expanded_cohort/data/dkfz_counts.csv",
+      "kind": "external_counts",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/ighv_expanded_cohort/data/dkfz_tpm.csv",
+      "kind": "external_tpm",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_als/native/data/counts.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "als/hiseq",
+        "als/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_als/native/data/hiseq_holdout.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "als/hiseq"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_als/raw/gencode_v34_GRCh38_hg38.csv",
+      "kind": "reference_gene_lengths_path",
+      "properties": {},
+      "workflows": [
+        "als/hiseq",
+        "als/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_counts.parquet",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ibd/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_counts.parquet",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ibd/ibdmdb"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_holdout.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ibd/ibdmdb"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_counts.parquet",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ibd/gse235236"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_holdout.txt",
+      "kind": "split_holdout",
+      "properties": {},
+      "workflows": [
+        "ibd/gse235236"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/experiments/non_cancer_ibd/prepared/gene_lengths.csv",
+      "kind": "reference_gene_lengths_path",
+      "properties": {},
+      "workflows": [
+        "ibd/gse235236",
+        "ibd/ibdmdb",
+        "ibd/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/final_results_runs/b_all/data/expr.csv",
+      "kind": "expression",
+      "properties": {},
+      "workflows": [
+        "ball/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/final_results_runs/ighv/tpm_merged_with_dkfz.csv",
+      "kind": "external_core_tpm",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/final_results_runs/repetes_runs_new/b_all/old_de/Omiclass_B_all_b_all_seed80/split.json",
+      "kind": "split_source",
+      "properties": {},
+      "workflows": [
+        "ball/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/final_results_runs/test_bulkrnabert/ball/prepared/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "ball/internal"
+      ]
+    },
+    {
+      "destination": "${inputs}/research/final_results_runs/test_bulkrnabert/cll/prepared/tpm.csv",
+      "kind": "bert_tpm",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz",
+        "cll/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/cll_drugs/DKFZ/data/patmeta.csv",
+      "kind": "external_label_metadata",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/aml_beataml2/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "aml/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/aml_beataml2_tcga_laml/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "aml/tcga"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ball_stjude_gse181157/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ball/gse181157"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/brca_tcga_apollo_v2/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "brca/apollo"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/brca_tcga_primary_v1/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "brca/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/brca_tcga_scanb_v2/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "brca/scanb"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/covid_gse152075/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "covid/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/covid_gse152075_gse156063/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "covid/gse156063"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/heart_magnet/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "heart/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/heart_magnet_gse116250/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "heart/gse116250"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ra_peac/processed/expression.csv",
+      "kind": "prediction_expression",
+      "properties": {},
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ra_peac/processed/metadata.csv",
+      "kind": "prediction_metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ra_strap/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ra/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ra_strap_peac/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ra/peac"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ra_strap_r4ra/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ra/r4ra"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ucec_tcga/processed/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ucec/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/data/ucec_tcga_cptac/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "label"
+      },
+      "workflows": [
+        "ucec/cptac"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/experiments/non_cancer_als/native/data/metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "subtype",
+        "samples": 207,
+        "sha256": "f15ebd0fdcadc4eb9b2ae8af688aabf85870033518562c9ed2834a122542f24e"
+      },
+      "workflows": [
+        "als/hiseq",
+        "als/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "class",
+        "samples": 855,
+        "sha256": "c2cc34d9fb19c9d3933610bf62db621d92b971e1c055e6cfeacc267a7b91da6b"
+      },
+      "workflows": [
+        "ibd/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE111889_metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "class",
+        "samples": 923,
+        "sha256": "53e69c89269d393ec2cbd4aa8d1d669890fae4e09b6ad8eb6db252582dabaafa"
+      },
+      "workflows": [
+        "ibd/ibdmdb"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/experiments/non_cancer_ibd/prepared/GSE193677_to_GSE235236_metadata.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "class",
+        "samples": 903,
+        "sha256": "268bcd241e47c5baecd52a99f61479bc2057c61534ca7e32a14110f7547f571f"
+      },
+      "workflows": [
+        "ibd/gse235236"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/final_results_runs/b_all/data/cleaned_meta.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "primary_subtype",
+        "samples": 1733,
+        "sha256": "5f54cd6a8bc38370b21395d9e15766f8d8483e75d254948744743f0da16d2237"
+      },
+      "workflows": [
+        "ball/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/final_results_runs/ighv/filtered_meta_ighv.csv",
+      "kind": "metadata",
+      "properties": {
+        "label_column": "ighv_mut",
+        "samples": 625,
+        "sha256": "eb057e827472e7ec8f1bf5692ba140ccc9fa1b98c5a8b52e0b8c16c6853a88d3"
+      },
+      "workflows": [
+        "cll/dkfz",
+        "cll/internal"
+      ]
+    },
+    {
+      "destination": "${metadata}/research/final_results_runs/ighv/meta_merged_with_dkfz.csv",
+      "kind": "external_metadata",
+      "properties": {},
+      "workflows": [
+        "cll/dkfz"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/G_tcga.pt",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "f37103436e56798ad542bf9d336a23335c4d780b9fed7cbb422ac9c3b00a12e1"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/G_tcga_weight.pt",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "32ca5904aaa3ffb432256fd46e54d30f6e26f747135c091a460ace6352195cd2"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/bulkformer_gene_info.csv",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "0ac27c1adfb3cb2548ae37ddbbac221a4aefd5ae79e7950ec13c56e0d9e5ab68"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/esm2_feature_concat.pt",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "4994b7757b52aa9e56264e2cbae7035715972614e080e19e95064df039450a36"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/gene_length_df.csv",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "40d74e065b9cbd3e427eef62729737f0dc29ef5ab273af5479bd806c175673bf"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/data/interested_gene_list.pt",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "5914783e4ba258f0f7be59d7cc2db29c93af429fd6bfff00ab2890b2b649dc94"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/model/bulkformer_147M.pt",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "07b69eed9b74154bf6f98a5632f0b8b685124e90bea32b795f73d9e23d9e9f3f"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/model/config.py",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "34376d3062e725cb6479a00ce162b142ff9b13d2dc2e4d7814a0b0d1f6992a54"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/utils/BulkFormer.py",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "85dabcd2f05db97f5956c9390f5c1c088bc8e782329e5f31426c0a86e745ef9f"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/utils/BulkFormer_block.py",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "37b606477f95940d06074699dc1bd8053ea71b6a65ec529db128b40055022106"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkFormer/utils/Rope.py",
+      "kind": "encoder_bulkformer",
+      "properties": {
+        "backend": "bulkformer",
+        "sha256": "51e493bf011f28b91cb52f9fe1f18f5c3e4d1c12ef63e5bc400fe637b2f02f63"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/checkpoints/bulk_rna_bert_gtex_encode/config.json",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "aa7264c437980ab832b697f1b04ca453da17719480bcc2cc1102e275a7adb2b1"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/checkpoints/bulk_rna_bert_gtex_encode/params.joblib",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "dc5ef813371982881ff970bc284af37c512cdf79889bc2bc3c968f6977a362ef"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/data/bulkrnabert/common_gene_id.txt",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "ce44c2b58a3577878f43aa00fa4d940a090d678bd007f1dbd27ecb58c63d7ec5"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/__init__.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/__init__.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/config.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "8b15030380350b20a689031ab7c9513887ebf00cb06f98efd4432307164e3046"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/__init__.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/config.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "13dccd649b5df8164ee7a201173aa224d8b3cff6fa745dcf1f6ed761158429e0"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/model.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e17d02483384a60276bdf0d554fd6324e9ea1ec8ce3876f0576da9a0d8a1d2cb"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/pretrained.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "71eedf42970091965be3d551e1aaa53ceeba97053fef8d9a06057e92c7f0417f"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/layers.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "5e70e4d89b6ed81329541c6be76fd5dbf9cd4078850a0b15536785f0c5ccf227"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/model.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "31825537e7fa2a7862826bc9d04b43b6d69937c15dfac5d9f34ce22f33340226"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/preprocess.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e255042cacb6cdb13ca9f1bc3656831eaf61543747003ad9736c0fdaf51af33c"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/pretrained.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "91bafab3b7d642fea37ff56c9feafd440b8231eeb891b306091fe7fda788ed36"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/__init__.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/config.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "2cd7828bc08af7489ac7a8c8df1133c2af10dc05831ef0cabded36d854ed851e"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/layers.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "c84cd78a5d337f2d7be2094d6f8af90bede817e2161fe35bdf64a2737eadb338"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/preprocess.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "8de156e044069ae75be79fdc2e1e97c1053c014f51efe25337384b02645f78fd"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/tokenizer.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e0ce8b424898b0155489979e005d5fc534ab1a29452b84d32837c90ea15c57ce"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/type_defs.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "45120c6060ff76ea4843c5d628233a9c6fc01619de99261bd7db9f66bc6b9846"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/common/utils.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "de065e85fff0da3759615df50fd84d5010b6f0beb1ec33c0b8339e3515013685"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/mojo/__init__.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/mojo/config.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "22f5bb4cd06984ec750fcc3e71761bfd59488e6fdab35bd698300210a9318b4d"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/mojo/layers.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "7db66402eb9d83f974e8bca0ae0b173e7ce818024497a1e6ff40061bc36ebe53"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/mojo/model.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "617fe6b0848bbbb3d2ef8468315a2249e4bd9f9a35da25b576c175fe2f3f3bd4"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/multiomics_open_research/mojo/pretrained.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "91550c943795f50c263528dfd5af58735842abe57dbb4c7537e234442cfaa089"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/scripts/preprocess_tcga_rna_seq.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "196ce41832507ee29a6d6d89b40d370a5d4cb38b8eb501e48b7526ce84f0fa9a"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/BulkRNABert/setup.py",
+      "kind": "encoder_bulkrnabert",
+      "properties": {
+        "backend": "bulkrnabert",
+        "sha256": "a014cc11e39a3db2ed2c2d74c0c66bd9b6a1cb825d889b9253751cdaa76e14ab"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/csv/expand_gene_info.csv",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "b7aec69e8dc0cff9dee53c7cdef8bb6a6e7c20be4a89e55ef9fb2f745669e882"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/layers/__init__.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/layers/torch_finetune.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "983d605cc68ae984ca92c669a284a78f8cd8c2ef3b92a6c2a71fea5ef15ad719"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/layers/torch_model.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "ff0db6083d8110c5e7f1eb7fc90e209155680aa2d5b5db9b58b93b0891bd4c68"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/layers/torch_retention.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "16825c680723a98656d74ffaf9ce30e8032d34981ffbbdc8d47ebc478d7eb190"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/layers/utils.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "a22faa9e40e438b3d502c98260a9fdd7ddef320b034244d2a73a4b34655326f4"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/main.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "2e0382ab6017e1e10009efa1747c7fb04081da3d7bcbe36b35d54f9cba242def"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/CellFM-torch/model.py",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "6ef077ca583be51efea1310fa9718563e0461e31232e454bc7089eec780285ad"
+      },
+      "workflows": [
+        "all"
+      ]
+    },
+    {
+      "destination": "${models}/CellFM/weights/CellFM_80M_weight.ckpt",
+      "kind": "encoder_cellfm",
+      "properties": {
+        "backend": "cellfm",
+        "sha256": "2348440a17a348ee6cfb89dc6aae9b725d2c0eb4d226ee266b278312278653ea"
+      },
+      "workflows": [
+        "all"
+      ]
+    }
+  ],
+  "required_r_packages": [
+    "limma",
+    "edgeR",
+    "sva",
+    "jsonlite",
+    "BiocParallel"
+  ],
+  "scientific_blockers": {
+    "ra/internal": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required.",
+    "ra/peac": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required.",
+    "ra/r4ra": "No processed bulk expression matrix is exposed by this accession: official BioStudies study/info and FTP Files listing contain only IDF and SDRF, with FASTQ references. The historical processed.1.zip endpoint returns 404. The named Shiny portal exposes gene-level interactive views rather than an archived bulk expression download. An author-provided processed gene matrix, or separately authorized FASTQ reprocessing, is required."
+  },
+  "upstreams": {
+    "BulkFormer": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": null,
+      "revision_status": "No independent Git metadata; preserve the supplied source content hashes",
+      "source": "https://github.com/KangBoming/BulkFormer"
+    },
+    "BulkRNABert": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": "625e8165abd1dfab19dea7b5e9be7c67571aa5b1",
+      "source": "https://github.com/instadeepai/multiomics-open-research"
+    },
+    "CellFM": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": null,
+      "revision_status": "No independent Git metadata; preserve the supplied source content hashes",
+      "source": "owner-supplied compatible PyTorch port"
+    }
+  },
+  "version": 1
+}

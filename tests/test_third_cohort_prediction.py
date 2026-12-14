@@ -65,7 +65,7 @@ def test_frozen_source_predictions_do_not_depend_on_target_labels(tmp_path,monke
     spec=dict(models={'logistic_regression':'model.joblib'},selected_model='logistic_regression')
     monkeypatch.setattr(third,'verified_source',lambda job:(run,cfg,spec,{'logistic_regression':path}))
     monkeypatch.setattr(third,'atomic',lambda p,x:Path(p).write_text(json.dumps(x)))
-    monkeypatch.setattr(common,'owned',lambda p:Path(p).resolve())
+    monkeypatch.setattr(common,'HOME',tmp_path)
     job=dict(status='planned_prediction',reasons=[],seed=11,source_workflow='test/internal',
         source_configuration='expression__none__lr',source_receipt=str(receipt),source_job=dict(kind='core',condition='none'),
         target=dict(expression=str(target),metadata=str(metadata),label='label',classes=['A','B'],raw_classes=['A','B'],
@@ -88,6 +88,8 @@ def test_frozen_source_predictions_do_not_depend_on_target_labels(tmp_path,monke
 
 def test_native_external_correction_shared_across_heads(tmp_path,monkeypatch):
     import _shared.third_cohort as third
+    from _shared import common
+    monkeypatch.setattr(common,'HOME',tmp_path)
     from omiclass.pipeline.steps.rebatch_step import RebatchCorrectionStep
     from _shared.verification import verify_shared_dependencies
     source=tmp_path/'source.csv';meta_path=tmp_path/'source_metadata.csv';run=tmp_path/'run'

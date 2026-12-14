@@ -328,12 +328,15 @@ class Trainer:
 
     def _fit_final(self, builder, X: pd.DataFrame, y: pd.Series, *, calibrate: bool, method: str, cv: int, seed: int, fit_kwargs: dict | None = None, ensemble: bool = False,):
         base = builder()
-        if not calibrate:
-            return self._final_fit_with_kwargs(base, X, y, fit_kwargs=fit_kwargs)
-        return calibrate_within_training(
-            fitted_or_builder=base, Xtr_used=X, ytr=y, method=method,
-            cv=cv, seed=seed, ensemble=ensemble, fit_kwargs=fit_kwargs,
-        )
+        def calculate():
+            if not calibrate:
+                return self._final_fit_with_kwargs(base, X, y, fit_kwargs=fit_kwargs)
+            return calibrate_within_training(
+                fitted_or_builder=base, Xtr_used=X, ytr=y, method=method,
+                cv=cv, seed=seed, ensemble=ensemble, fit_kwargs=fit_kwargs)
+        with scope(stage='final_fit', samples=len(X)):
+            return Store('final-fits', checkpoint=True).compute(
+                (scientific(base, X.index), X, y, calibrate, method, cv, seed, ensemble, fit_kwargs), calculate)
 
     def _save_model(self, model, filename: str, model_key=None) -> Path:
         export_model = unwrap_for_export(model)

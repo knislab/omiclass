@@ -1,9 +1,21 @@
 include README.md setup.cfg setup.py pyproject.toml pytest.ini environment.yml Dockerfile .dockerignore
 recursive-include omiclass *.py *.R *.md
-recursive-include docs *.md
+include docs/encoders.md docs/foundation-api.md docs/installation.md docs/licensing.md docs/pair_markers.md docs/reference_preprocessing.md docs/release-readiness-report.md
 recursive-include tests *.py
 recursive-include examples *.py *.sh *.md
 recursive-include docker *.py *.sh
+recursive-include omiclass_runtime *.py
+recursive-include full_runs/config *.json
+include full_runs/model_runner.py full_runs/model_worker.py full_runs/third_cohort_runner.py
+include full_runs/_shared/__init__.py full_runs/_shared/common.py full_runs/_shared/catalogue.py full_runs/_shared/runner.py full_runs/_shared/worker.py full_runs/_shared/inputs.py full_runs/_shared/references.py full_runs/_shared/compatibility.py full_runs/_shared/verification.py full_runs/_shared/execution_scheduler.py full_runs/_shared/third_cohort.py full_runs/_shared/resume_compat.py full_runs/_shared/native_comparison.py
+include full_runs/tools/cpu_job_runtime.py full_runs/tools/dataset_labels.py full_runs/tools/old_stacking_launch_guard.py full_runs/tools/bulkrnabert_attention.py full_runs/tools/bulkrnabert_validation.py full_runs/tools/bulkrnabert_cuda_python.py
+include full_runs/tools/fixed_six_stacking.py full_runs/tools/run_fixed_six_cpu.py full_runs/tools/verified_stacking_manifest.py full_runs/tools/pause_old_cpu.py full_runs/tools/measure_aml_fixed_six.py full_runs/tools/probe_bulkrnabert_cuda.py
+recursive-include full_runs/tests *.py
+include full_runs/*/*/run_cpu.py full_runs/*/*/run_gpu.py
+recursive-include tools *.py *.sh
+recursive-include docker *.yml *.yaml *.txt *.json
+include docker/Dockerfile.cpu docker/Dockerfile.bulkformer docker/Dockerfile.cellfm docker/Dockerfile.bulkrnabert docker/bulkrnabert-python
+recursive-include docs/migration *.md *.json
 prune .step3-validation
 prune .git
 prune BulkFormer

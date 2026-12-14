@@ -62,12 +62,14 @@ def deduplicate_tree(directory):
     to another physical copy or an unverifiable external symlink.
     """
     root=artifact_root()
-    if root is None:
+    if root is None or os.environ.get('OMICLASS_HARDLINKS')=='off':
         return
     destination=root/'foundation-files';destination.mkdir(parents=True,exist_ok=True)
     directory=Path(directory)
     if directory.stat().st_dev!=destination.stat().st_dev:
-        raise ValueError('Canonical extraction and artifact store must share a filesystem for immutable hardlinks')
+        if os.environ.get('OMICLASS_HARDLINKS','required')=='required':
+            raise ValueError('Canonical extraction and artifact store must share a filesystem for immutable hardlinks')
+        return  # Independent mounts retain their already verified producer file.
     for path in directory.rglob('*'):
         if not path.is_file() or path.stat().st_size<1024:
             continue
@@ -218,9 +220,15 @@ def durable_dump(value, path, final=False):
         p=Path(destination)
         destination=str(p.with_name('final_artifact_dependencies.json'))
     token=_pin_destination.set(destination)
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_name('.'+uuid4().hex+'-'+path.name)
     try:
-        return joblib.dump(compact_model(value), path, protocol=5)
+        joblib.dump(compact_model(value), temporary, protocol=5)
+        with temporary.open('rb') as stream:os.fsync(stream.fileno())
+        os.replace(temporary,path)
+        return [str(path)]
     finally:
+        temporary.unlink(missing_ok=True)
         _pin_destination.reset(token)
 
 

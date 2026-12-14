@@ -125,3 +125,7 @@ artifacts and inference, see [Pairwise marker selection](docs/pair_markers.md).
 For independent random-forest impurity ranking of native genes or proteins,
 including fold-local top-k tuning and LR/SVM/MLP support, see
 [Tree-importance marker selection](docs/tree_importance.md).
+
+## Portable article benchmark and BIU Slurm
+
+Ordinary installation and direct API execution remain independent of Docker and Slurm. For fresh article runs, separate extraction/CPU stages, the four container definitions, external asset preparation and Slurm arrays, see [the migration operator guide](docs/migration/README.md) and [implementation/validation report](docs/migration/REPORT.md).

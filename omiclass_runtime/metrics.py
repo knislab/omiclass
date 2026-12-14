@@ -1,0 +1,52 @@
+"""Sampled owned-process RAM and owned scratch; never filesystem-wide deltas."""
+import os
+from pathlib import Path
+import threading
+import time
+
+from .storage import measure
+
+
+def process_tree(pid):
+    found=set();todo=[pid]
+    while todo:
+        current=todo.pop()
+        if current in found:continue
+        found.add(current)
+        try:todo.extend(int(p) for p in Path(f'/proc/{current}/task/{current}/children').read_text().split())
+        except OSError:pass
+    return found
+
+
+class Meter:
+    def __init__(self,scratch,interval=5):
+        self.scratch=Path(scratch);self.interval=interval;self.stop=threading.Event()
+        self.result=dict(samples=0,peak_owned_tree_rss_bytes=0,peak_owned_tree_pss_bytes=0,
+                         peak_local_scratch_allocated_bytes=0,measurement_errors=0,
+                         peak_scope='sampled owned Python/R/joblib descendants; short peaks may be missed')
+        self.thread=threading.Thread(target=self._loop,daemon=True)
+
+    def sample(self):
+        rss=pss=0
+        for pid in process_tree(os.getpid()):
+            try:
+                for line in Path(f'/proc/{pid}/smaps_rollup').read_text().splitlines():
+                    if line.startswith('Rss:'):rss+=int(line.split()[1])*1024
+                    if line.startswith('Pss:'):pss+=int(line.split()[1])*1024
+            except OSError:self.result['measurement_errors']+=1
+        disk=measure(self.scratch)
+        self.result['samples']+=1
+        for name,value in [('peak_owned_tree_rss_bytes',rss),('peak_owned_tree_pss_bytes',pss),
+                           ('peak_local_scratch_allocated_bytes',disk['allocated_bytes'])]:
+            self.result[name]=max(self.result[name],value)
+
+    def _loop(self):
+        while not self.stop.wait(self.interval):
+            try:self.sample()
+            except Exception:self.result['measurement_errors']+=1
+
+    def start(self):
+        self.sample();self.thread.start();return self
+
+    def finish(self):
+        self.stop.set();self.thread.join();self.sample();return self.result

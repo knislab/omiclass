@@ -16,10 +16,10 @@ from omiclass.train.cv_engine import (
     calibrate_within_training, _align_proba_to_canonical, _safe_prob_metrics,
 )
 from omiclass.train.selection import fold_selection_score
-from omiclass.train.execution import jobs, scope, worker_region, current_context
+from omiclass.train.execution import jobs, scope, worker_region, current_context, Store, scientific
 
 
-def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1):
+def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1, checkpoint_context=None):
     """Fit the entire base-selection procedure without each predicted row."""
     cv = require_stratified_cv(y, splits, seed, context="Stacking base OOF")
     classes = np.unique(y)
@@ -31,9 +31,14 @@ def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1):
     def block_for(number, tr, va):
         with scope(**dict(inherited, stage='stacking_oof', stacking_oof_fold=number)):
             with (worker_region(max(1, budget // min(budget, len(partitions)))) if budget > 1 else nullcontext()):
-                estimators, details = fit_bases(X.iloc[tr], y.iloc[tr])
-                block = aligned_base_probabilities(estimators, X.iloc[va], classes)
-                return [name for name, _ in estimators], block, details
+                def calculate():
+                    estimators, details = fit_bases(X.iloc[tr], y.iloc[tr])
+                    block = aligned_base_probabilities(estimators, X.iloc[va], classes)
+                    return [name for name, _ in estimators], block, details
+                if checkpoint_context is None:
+                    return calculate()
+                return Store('stacking-oof-blocks', checkpoint=True).compute(
+                    (checkpoint_context, splits, seed, number, X.iloc[tr], y.iloc[tr], X.iloc[va], classes), calculate)
     if budget > 1:
         from joblib import Parallel, delayed, parallel_config
         with parallel_config(backend='loky', inner_max_num_threads=1):
@@ -85,6 +90,7 @@ def train_oof_stacker(
         raise ValueError("Stack CV requires unique sample IDs with aligned label indices")
     outer = require_stratified_cv(y, int(outer_splits), int(seed), context="Stacking OOF evaluation")
 
+    built_in_bases = fit_bases is None
     if fit_bases is None:
         from omiclass.train.scoped import PartitionClassifier
         scoped_specs = []
@@ -118,6 +124,19 @@ def train_oof_stacker(
             return estimators, {}
 
     canonical = np.unique(y)
+    owner = getattr(fit_bases, '__self__', None)
+    identified_owner = owner is not None and hasattr(owner,'cfg') and hasattr(owner,'preprocessor')
+    # A caller-supplied closure may select arbitrary algorithms. Its Python name
+    # or empty base_specs cannot certify its fitting procedure. Native Trainer
+    # callbacks carry their complete scientific configuration and preprocessor.
+    checkpoint_context = None
+    if Store('stacking-outer-folds', checkpoint=True).root is not None and (built_in_bases or identified_owner):
+        context = (scientific(owner.cfg), scientific(owner.preprocessor, X.index)) if identified_owner else (
+            [(name, scientific(builder(), X.index), space) for name,builder,space in base_specs],
+            scientific(feature_cfg), base_calibration)
+        checkpoint_context = (context, outer_splits, seed, tune_iter, tune_scoring,
+                              tune_inner_cv, passthrough, scientific(passthrough_preprocessor, X.index),
+                              scientific(meta_builder(), X.index))
     predictions = np.empty(len(y), dtype=np.asarray(y).dtype)
     probabilities = np.full((len(y), len(canonical)), np.nan)
     metrics = []
@@ -126,11 +145,15 @@ def train_oof_stacker(
     def outer_fold(fold, tr, va):
         with scope(**dict(inherited, stage='stacking_outer_cv', stacking_outer_fold=fold)):
             with worker_region(max(1, budget // min(budget, len(partitions)))):
-                return calculate(fold, tr, va)
+                if checkpoint_context is None:
+                    return calculate(fold, tr, va)
+                return Store('stacking-outer-folds', checkpoint=True).compute(
+                    (checkpoint_context, fold, X.iloc[tr], y.iloc[tr], X.iloc[va], y.iloc[va]),
+                    lambda: calculate(fold, tr, va))
     def calculate(fold, tr, va):
         Xtr, ytr = X.iloc[tr], y.iloc[tr]
         Ztr, scopes = stacking_oof(X=Xtr, y=ytr, fit_bases=fit_bases,
-                                   splits=outer_splits, seed=seed)
+                                   splits=outer_splits, seed=seed, checkpoint_context=checkpoint_context)
         estimators, details = fit_bases(Xtr, ytr)
         stack = HonestStackingClassifier(estimators=estimators, final_estimator=meta_builder(),
             cv='prefit', stack_method='predict_proba', passthrough=passthrough, n_jobs=n_jobs)
@@ -168,7 +191,8 @@ def train_oof_stacker(
         predictions[va], probabilities[va] = pred, proba
         metrics.append(row)
 
-    Z_final, final_scopes = stacking_oof(X=X, y=y, fit_bases=fit_bases, splits=outer_splits, seed=seed, n_jobs=n_jobs)
+    Z_final, final_scopes = stacking_oof(X=X, y=y, fit_bases=fit_bases, splits=outer_splits, seed=seed,
+                                      n_jobs=n_jobs, checkpoint_context=checkpoint_context)
     result = CVResult(oof_true=y.to_numpy(), oof_pred=predictions, oof_proba=probabilities,
                       per_fold_metrics=metrics, fold_recipes=[], classes=canonical)
     result.stacking_final_oof_scopes = final_scopes

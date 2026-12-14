@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1.7
+ARG CPU_IMAGE=omiclass-cpu:biu-v1
+FROM ${CPU_IMAGE}
+USER root
+RUN micromamba create -y -p /opt/bert -c conda-forge python=3.10.21 pip=24.3.1 && micromamba clean -a -y
+COPY docker/locks/bulkrnabert.txt /opt/omiclass-locks/bulkrnabert.txt
+COPY docker/locks/bulkrnabert-cuda.txt /opt/omiclass-locks/bulkrnabert-cuda.txt
+RUN /opt/bert/bin/python -m pip install --no-cache-dir -r /opt/omiclass-locks/bulkrnabert.txt && \
+    /opt/bert/bin/python -m pip install --no-cache-dir -r /opt/omiclass-locks/bulkrnabert-cuda.txt
+COPY --from=encoder /.omiclass-source-context.json /opt/omiclass/bulkrnabert-source.json
+COPY --from=encoder / /opt/encoders/BulkRNABert/
+RUN /opt/bert/bin/python -m pip check
+COPY docker/bulkrnabert-python /usr/local/bin/omiclass-bulkrnabert-python
+RUN chmod 755 /usr/local/bin/omiclass-bulkrnabert-python && \
+    python /opt/omiclass/smoke.py --backend bulkrnabert && \
+    /opt/bert/bin/python -m pip freeze > /opt/omiclass/bulkrnabert-packages.txt
+ENV OMICLASS_BULKRNABERT_BASE_PYTHON=/opt/bert/bin/python \
+    OMICLASS_BULKRNABERT_PYTHON=/usr/local/bin/omiclass-bulkrnabert-python \
+    XLA_PYTHON_CLIENT_PREALLOCATE=false OMICLASS_IMAGE_ID=omiclass-bulkrnabert:biu-v1

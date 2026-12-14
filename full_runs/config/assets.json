@@ -1,0 +1,179 @@
+{
+  "known_properties": {
+    "${annotations}/gencode_GRCh37_hg19.csv": {
+      "bytes": 1731235,
+      "sha256": "5b657c56e09af3cc71c74c90cab971ccd65e76c6afd1c7181f87b71925c9319e"
+    },
+    "${annotations}/gencode_v34_GRCh38_hg38.csv": {
+      "bytes": 1783768,
+      "sha256": "b53b57a31ecc2fbf07e84d06f3928f95463921d585f08f23028178bbea299cef"
+    },
+    "${models}/BulkFormer/data/G_tcga.pt": {
+      "sha256": "f37103436e56798ad542bf9d336a23335c4d780b9fed7cbb422ac9c3b00a12e1"
+    },
+    "${models}/BulkFormer/data/G_tcga_weight.pt": {
+      "sha256": "32ca5904aaa3ffb432256fd46e54d30f6e26f747135c091a460ace6352195cd2"
+    },
+    "${models}/BulkFormer/data/bulkformer_gene_info.csv": {
+      "sha256": "0ac27c1adfb3cb2548ae37ddbbac221a4aefd5ae79e7950ec13c56e0d9e5ab68"
+    },
+    "${models}/BulkFormer/data/esm2_feature_concat.pt": {
+      "sha256": "4994b7757b52aa9e56264e2cbae7035715972614e080e19e95064df039450a36"
+    },
+    "${models}/BulkFormer/data/gene_length_df.csv": {
+      "sha256": "40d74e065b9cbd3e427eef62729737f0dc29ef5ab273af5479bd806c175673bf"
+    },
+    "${models}/BulkFormer/data/interested_gene_list.pt": {
+      "sha256": "5914783e4ba258f0f7be59d7cc2db29c93af429fd6bfff00ab2890b2b649dc94"
+    },
+    "${models}/BulkFormer/model/bulkformer_147M.pt": {
+      "sha256": "07b69eed9b74154bf6f98a5632f0b8b685124e90bea32b795f73d9e23d9e9f3f"
+    },
+    "${models}/BulkFormer/model/config.py": {
+      "sha256": "34376d3062e725cb6479a00ce162b142ff9b13d2dc2e4d7814a0b0d1f6992a54"
+    },
+    "${models}/BulkFormer/utils/BulkFormer.py": {
+      "sha256": "85dabcd2f05db97f5956c9390f5c1c088bc8e782329e5f31426c0a86e745ef9f"
+    },
+    "${models}/BulkFormer/utils/BulkFormer_block.py": {
+      "sha256": "37b606477f95940d06074699dc1bd8053ea71b6a65ec529db128b40055022106"
+    },
+    "${models}/BulkFormer/utils/Rope.py": {
+      "sha256": "51e493bf011f28b91cb52f9fe1f18f5c3e4d1c12ef63e5bc400fe637b2f02f63"
+    },
+    "${models}/BulkRNABert/checkpoints/bulk_rna_bert_gtex_encode/config.json": {
+      "sha256": "aa7264c437980ab832b697f1b04ca453da17719480bcc2cc1102e275a7adb2b1"
+    },
+    "${models}/BulkRNABert/checkpoints/bulk_rna_bert_gtex_encode/params.joblib": {
+      "sha256": "dc5ef813371982881ff970bc284af37c512cdf79889bc2bc3c968f6977a362ef"
+    },
+    "${models}/BulkRNABert/data/bulkrnabert/common_gene_id.txt": {
+      "sha256": "ce44c2b58a3577878f43aa00fa4d940a090d678bd007f1dbd27ecb58c63d7ec5"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/config.py": {
+      "sha256": "8b15030380350b20a689031ab7c9513887ebf00cb06f98efd4432307164e3046"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/config.py": {
+      "sha256": "13dccd649b5df8164ee7a201173aa224d8b3cff6fa745dcf1f6ed761158429e0"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/model.py": {
+      "sha256": "e17d02483384a60276bdf0d554fd6324e9ea1ec8ce3876f0576da9a0d8a1d2cb"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/downstream/pretrained.py": {
+      "sha256": "71eedf42970091965be3d551e1aaa53ceeba97053fef8d9a06057e92c7f0417f"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/layers.py": {
+      "sha256": "5e70e4d89b6ed81329541c6be76fd5dbf9cd4078850a0b15536785f0c5ccf227"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/model.py": {
+      "sha256": "31825537e7fa2a7862826bc9d04b43b6d69937c15dfac5d9f34ce22f33340226"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/preprocess.py": {
+      "sha256": "e255042cacb6cdb13ca9f1bc3656831eaf61543747003ad9736c0fdaf51af33c"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/bulk_rna_bert/pretrained.py": {
+      "sha256": "91bafab3b7d642fea37ff56c9feafd440b8231eeb891b306091fe7fda788ed36"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/config.py": {
+      "sha256": "2cd7828bc08af7489ac7a8c8df1133c2af10dc05831ef0cabded36d854ed851e"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/layers.py": {
+      "sha256": "c84cd78a5d337f2d7be2094d6f8af90bede817e2161fe35bdf64a2737eadb338"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/preprocess.py": {
+      "sha256": "8de156e044069ae75be79fdc2e1e97c1053c014f51efe25337384b02645f78fd"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/tokenizer.py": {
+      "sha256": "e0ce8b424898b0155489979e005d5fc534ab1a29452b84d32837c90ea15c57ce"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/type_defs.py": {
+      "sha256": "45120c6060ff76ea4843c5d628233a9c6fc01619de99261bd7db9f66bc6b9846"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/common/utils.py": {
+      "sha256": "de065e85fff0da3759615df50fd84d5010b6f0beb1ec33c0b8339e3515013685"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/mojo/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/mojo/config.py": {
+      "sha256": "22f5bb4cd06984ec750fcc3e71761bfd59488e6fdab35bd698300210a9318b4d"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/mojo/layers.py": {
+      "sha256": "7db66402eb9d83f974e8bca0ae0b173e7ce818024497a1e6ff40061bc36ebe53"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/mojo/model.py": {
+      "sha256": "617fe6b0848bbbb3d2ef8468315a2249e4bd9f9a35da25b576c175fe2f3f3bd4"
+    },
+    "${models}/BulkRNABert/multiomics_open_research/mojo/pretrained.py": {
+      "sha256": "91550c943795f50c263528dfd5af58735842abe57dbb4c7537e234442cfaa089"
+    },
+    "${models}/BulkRNABert/scripts/preprocess_tcga_rna_seq.py": {
+      "sha256": "196ce41832507ee29a6d6d89b40d370a5d4cb38b8eb501e48b7526ce84f0fa9a"
+    },
+    "${models}/BulkRNABert/setup.py": {
+      "sha256": "a014cc11e39a3db2ed2c2d74c0c66bd9b6a1cb825d889b9253751cdaa76e14ab"
+    },
+    "${models}/CellFM/CellFM-torch/csv/expand_gene_info.csv": {
+      "sha256": "b7aec69e8dc0cff9dee53c7cdef8bb6a6e7c20be4a89e55ef9fb2f745669e882"
+    },
+    "${models}/CellFM/CellFM-torch/layers/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "${models}/CellFM/CellFM-torch/layers/torch_finetune.py": {
+      "sha256": "983d605cc68ae984ca92c669a284a78f8cd8c2ef3b92a6c2a71fea5ef15ad719"
+    },
+    "${models}/CellFM/CellFM-torch/layers/torch_model.py": {
+      "sha256": "ff0db6083d8110c5e7f1eb7fc90e209155680aa2d5b5db9b58b93b0891bd4c68"
+    },
+    "${models}/CellFM/CellFM-torch/layers/torch_retention.py": {
+      "sha256": "16825c680723a98656d74ffaf9ce30e8032d34981ffbbdc8d47ebc478d7eb190"
+    },
+    "${models}/CellFM/CellFM-torch/layers/utils.py": {
+      "sha256": "a22faa9e40e438b3d502c98260a9fdd7ddef320b034244d2a73a4b34655326f4"
+    },
+    "${models}/CellFM/CellFM-torch/main.py": {
+      "sha256": "2e0382ab6017e1e10009efa1747c7fb04081da3d7bcbe36b35d54f9cba242def"
+    },
+    "${models}/CellFM/CellFM-torch/model.py": {
+      "sha256": "6ef077ca583be51efea1310fa9718563e0461e31232e454bc7089eec780285ad"
+    },
+    "${models}/CellFM/weights/CellFM_80M_weight.ckpt": {
+      "sha256": "2348440a17a348ee6cfb89dc6aae9b725d2c0eb4d226ee266b278312278653ea"
+    }
+  },
+  "upstreams": {
+    "BulkFormer": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": null,
+      "revision_status": "No independent Git metadata; preserve the supplied source content hashes",
+      "source": "https://github.com/KangBoming/BulkFormer"
+    },
+    "BulkRNABert": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": "625e8165abd1dfab19dea7b5e9be7c67571aa5b1",
+      "source": "https://github.com/instadeepai/multiomics-open-research"
+    },
+    "CellFM": {
+      "content_hashes_required": true,
+      "redistribution": "external authorized source only; no source or weights redistributed",
+      "revision": null,
+      "revision_status": "No independent Git metadata; preserve the supplied source content hashes",
+      "source": "owner-supplied compatible PyTorch port"
+    }
+  },
+  "version": 1
+}

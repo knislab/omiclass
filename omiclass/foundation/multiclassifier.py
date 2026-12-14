@@ -39,17 +39,30 @@ def _fixed_protocol_cv(cfg, X, y, classes, cache, out):
     folds, scopes = [], []
     predicted = np.full(len(y), -1, dtype=int)
     probabilities = np.full((len(y), len(classes)), np.nan)
+    cache_identity=None
+    if cache is not None:
+        from pathlib import Path
+        from omiclass.train.execution import digest
+        base=Path(cache)
+        cache_identity={str(p.relative_to(base)):digest(p) for p in sorted(base.rglob('*')) if p.is_file()}
     for number, (tr, va) in enumerate(heads.safe_cv(y, cfg.runtime.cv_folds or 5, cfg.runtime.random_state).split(X, y), 1):
         train, validation = X.index[tr].tolist(), X.index[va].tolist()
-        models, _ = heads.fit(cfg, X, y, train, validation, classes, cache, out / f'fold_{number}')
-        if len(models) != 1:
-            raise ValueError('A standalone head returned multiple fold models')
-        model = next(iter(models.values()))
-        pred, p = _probabilities(model, X, cache, validation, len(classes))
+        from omiclass.train.execution import Store, scientific, scope
+        def calculate():
+            models, _ = heads.fit(cfg, X, y, train, validation, classes, cache, out / f'fold_{number}')
+            if len(models) != 1:
+                raise ValueError('A standalone head returned multiple fold models')
+            model = next(iter(models.values()))
+            pred, p = _probabilities(model, X, cache, validation, len(classes))
+            return pred, p, float(fold_selection_score(cfg.runtime.scoring,
+                model, X.iloc[va], y.iloc[va], _folds_from_oof_subset(y.iloc[va], pred, len(classes))))
+        with scope(stage='foundation_outer_cv', outer_fold=number):
+            pred, p, score = Store('foundation-outer-folds', checkpoint=True).compute(
+                (scientific(cfg), X.iloc[tr], y.iloc[tr], X.iloc[va], y.iloc[va], classes,
+                 cache_identity, number), calculate)
         predicted[va], probabilities[va] = pred, p
         metrics = _folds_from_oof_subset(y.iloc[va], pred, len(classes))
-        metrics.update(fold=number, selection_score=fold_selection_score(cfg.runtime.scoring,
-            model, X.iloc[va], y.iloc[va], metrics))
+        metrics.update(fold=number, selection_score=score)
         folds.append(metrics)
         scopes.append(dict(fold=number, fit_ids=train, validation_ids=validation))
     if (predicted < 0).any() or not np.isfinite(probabilities).all():

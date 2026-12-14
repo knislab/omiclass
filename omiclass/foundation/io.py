@@ -23,8 +23,13 @@ def save_frame(path, frame):
 def load_frame(path):
     with np.load(path, allow_pickle=False) as z:
         if 'shared_payload' in z.files:
+            handle=json.loads(str(z['shared_payload']))
+            if handle.get('format')=='omiclass-frame-v1':
+                from omiclass.utils.artifacts import verify_file
+                verify_file(handle['path'],handle['sha256'])
+                return load_frame(handle['path'])
             from omiclass.utils.artifacts import get
-            return get(json.loads(str(z['shared_payload'])), mmap=True).features
+            return get(handle, mmap=True).features
         return pd.DataFrame(z["values"], index=z["index"].astype(str), columns=z["columns"].astype(str))
 
 

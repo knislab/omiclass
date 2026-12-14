@@ -56,14 +56,24 @@ def fit_lr(cfg, X, y, out, *, pipeline_factory=None):
     from omiclass.train.selection import fold_selection_score, selection_summary
     r, f = cfg.runtime, cfg.foundation
     def search(values, labels):
-        from omiclass.train.execution import jobs, fit_grid
+        from omiclass.train.execution import jobs, fit_grid, Store, scientific, scope
         pipeline = pipeline_factory() if pipeline_factory is not None else lr_pipeline(
             r.random_state, representation_step=representation(cfg))
         fit = GridSearchCV(pipeline, {'logistic_regression__C': f.lr_c_values,
             'logistic_regression__class_weight': [None, 'balanced']}, scoring=r.scoring,
             cv=safe_cv(labels, r.tuning.inner_cv or 3, r.random_state), n_jobs=jobs(r.n_jobs),
             refit=True, return_train_score=False, error_score='raise')
-        fit_grid(fit, values, labels.astype(int))
+        def calculate():
+            fit_grid(fit, values, labels.astype(int))
+            return {name: getattr(fit,name) for name in ('best_estimator_','best_params_',
+                'best_score_','best_index_','cv_results_','n_splits_','refit_time_','multimetric_','scorer_')}
+        with scope(stage='lr_grid_search', samples=len(values)):
+            state = Store('lr-searches', checkpoint=True).compute(
+                (scientific(fit.estimator, values.index), values, labels, fit.param_grid,
+                 list(fit.cv.split(values,labels)), fit.scoring),
+                calculate)
+        for name,value in state.items():
+            setattr(fit,name,value)
         return fit
     folds, oof = [], pd.DataFrame(index=X.index)
     scopes = []

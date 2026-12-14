@@ -49,6 +49,7 @@ ENV NUMEXPR_NUM_THREADS=1
 COPY api.py /app/api.py
 COPY setup.py setup.cfg pyproject.toml README.md /app/
 COPY omiclass /app/omiclass
+COPY omiclass_runtime /app/omiclass_runtime
 COPY docker/runtime_provenance.py /opt/omiclass-docker/runtime_provenance.py
 COPY docker/entrypoint.sh /opt/omiclass-docker/entrypoint.sh
 

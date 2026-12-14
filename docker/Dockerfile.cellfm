@@ -1,0 +1,16 @@
+# syntax=docker/dockerfile:1.7
+# Named context contains the compatible authorized PyTorch port, not weights.
+ARG CPU_IMAGE=omiclass-cpu:biu-v1
+FROM ${CPU_IMAGE}
+USER root
+COPY docker/locks/cellfm.txt /opt/omiclass-locks/cellfm.txt
+COPY docker/locks/torch-cuda.txt /opt/omiclass-locks/torch-cuda.txt
+RUN python -m pip install --no-cache-dir --force-reinstall --no-deps \
+    --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 && \
+    python -m pip install --no-cache-dir -c /opt/omiclass-locks/core.txt \
+      -r /opt/omiclass-locks/torch-cuda.txt -r /opt/omiclass-locks/cellfm.txt
+COPY --from=encoder /.omiclass-source-context.json /opt/omiclass/cellfm-source.json
+COPY --from=encoder / /opt/encoders/CellFM/CellFM-torch/
+RUN python -m pip check && python /opt/omiclass/smoke.py --backend cellfm && \
+    python -m pip freeze > /opt/omiclass/cellfm-packages.txt
+ENV OMICLASS_IMAGE_ID=omiclass-cellfm:biu-v1

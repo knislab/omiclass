@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/bert/bin/python -B /app/full_runs/tools/bulkrnabert_cuda_python.py "$@"

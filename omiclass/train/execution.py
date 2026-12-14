@@ -182,6 +182,8 @@ def scope(**fields):
 
 def jobs(requested):
     available = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+    if os.environ.get('SLURM_CPUS_PER_TASK'):
+        available = min(available, max(1, int(os.environ['SLURM_CPUS_PER_TASK'])))
     limit = available if int(requested) == -1 else max(1, int(requested))
     allocation = os.environ.get('OMICLASS_ALLOCATION_FILE')
     if allocation:
@@ -267,6 +269,8 @@ class Store:
         return self.obtain(key_for(payload), calculate)
 
     def obtain(self, key, calculate):
+        from omiclass_runtime.signals import boundary
+        boundary()
         if self.root is None:
             return calculate()
         # Optional exact, checksum-pinned aliases. No source guard is weakened
@@ -298,6 +302,7 @@ class Store:
             finally:
                 if temporary.exists():
                     temporary.unlink()
+            boundary()
             return value
 
 

@@ -149,6 +149,15 @@ def main():
                 'jax': jax.__version__, 'haiku': hk.__version__, 'numpy': np.__version__,
                 'python_executable': sys.executable,
                 'devices': [str(d) for d in jax.devices()]}
+    import resource
+    metadata['process_high_water_rss_kib']=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    metadata['device_memory_stats']=[]
+    for device in jax.devices():
+        try:
+            stats=device.memory_stats() if hasattr(device,'memory_stats') else None
+            metadata['device_memory_stats'].append({k:int(v) for k,v in stats.items()} if stats else None)
+        except Exception:
+            metadata['device_memory_stats'].append(None)
     if args.token_dir is not None:
         schema = dict(version=1, backend='bulkrnabert', token_count=config.n_genes,
             embedding_width=config.embed_dim, identity_mode='fixed_gene_order',

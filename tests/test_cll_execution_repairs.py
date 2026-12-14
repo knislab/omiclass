@@ -126,7 +126,7 @@ def test_bert_override_keeps_venv_path_and_scientific_arguments(tmp_path, monkey
     seen = []
     def run(command, **kwargs):
         seen.append(command)
-        np.savez(tmp_path/'worker-output.npz', embeddings=np.ones((2,256),np.float32), sample_ids=np.array(['a','b']), metadata='{}')
+        np.savez(Path(command[command.index('--output')+1]), embeddings=np.ones((2,256),np.float32), sample_ids=np.array(['a','b']), metadata='{}')
     monkeypatch.setattr(extraction.subprocess, 'run', run)
     extraction.extract_bert(pd.DataFrame([[1.,2.]],index=['g'],columns=['a','b']),cfg,tmp_path,False)
     assert seen[0][0] == str(binary)

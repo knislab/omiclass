@@ -1,5 +1,8 @@
-"""Exact default-path regression against the corrected public starting commit."""
-import hashlib
+"""Exact scientific/RNG regression against the corrected public starting commit.
+
+Serialized exports intentionally use the current compact artifact layout. Both
+historical and current artifacts are loaded and their inference is compared.
+"""
 import importlib.util
 import subprocess
 import sys
@@ -32,7 +35,7 @@ def original_module(tmp_path, source_path, module_name):
 
 
 @pytest.mark.parametrize("variant", ["plain_random_forest", "smote_random_forest", "xgboost", "light_gbm"])
-def test_original_trainer_predictions_metrics_artifacts_and_rng_are_exact(tmp_path, variant):
+def test_original_trainer_predictions_metrics_and_rng_are_exact(tmp_path, variant):
     schema = original_module(tmp_path, "omiclass/config/schema.py", "omiclass.config._pre_pairs_schema")
     cv = original_module(tmp_path, "omiclass/train/cv_engine.py", "omiclass.train._pre_pairs_cv")
     trainer = original_module(tmp_path, "omiclass/train/trainer.py", "omiclass.train._pre_pairs_trainer")
@@ -70,7 +73,7 @@ def test_original_trainer_predictions_metrics_artifacts_and_rng_are_exact(tmp_pa
             row, path = instance.run_boosting(variant, X, y, "model.joblib", model_conf)
         model = joblib.load(path)
         outputs.append((row, instance.cv_results[variant], model.predict(X), model.predict_proba(X),
-                        np.random.get_state(), hashlib.sha256(path.read_bytes()).hexdigest()))
+                        np.random.get_state()))
     old, new = outputs
     pd.testing.assert_frame_equal(pd.DataFrame([old[0]]), pd.DataFrame([new[0]]))
     assert old[1].per_fold_metrics == new[1].per_fold_metrics
@@ -81,4 +84,3 @@ def test_original_trainer_predictions_metrics_artifacts_and_rng_are_exact(tmp_pa
         np.testing.assert_array_equal(a, b)
     for a, b in zip(old[4], new[4]):
         np.testing.assert_array_equal(a, b)
-    assert old[5] == new[5]

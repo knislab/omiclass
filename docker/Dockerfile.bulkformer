@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1.7
+# Supply the exact authorized upstream checkout as a named build context:
+# --build-context encoder=/path/to/BulkFormer
+ARG CPU_IMAGE=omiclass-cpu:biu-v1
+FROM ${CPU_IMAGE}
+USER root
+COPY docker/locks/bulkformer.txt /opt/omiclass-locks/bulkformer.txt
+COPY docker/locks/torch-cuda.txt /opt/omiclass-locks/torch-cuda.txt
+RUN python -m pip install --no-cache-dir --force-reinstall --no-deps \
+    --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 && \
+    python -m pip install --no-cache-dir -c /opt/omiclass-locks/core.txt \
+      -r /opt/omiclass-locks/torch-cuda.txt -r /opt/omiclass-locks/bulkformer.txt \
+      --find-links https://data.pyg.org/whl/torch-2.8.0+cu128.html
+COPY --from=encoder /.omiclass-source-context.json /opt/omiclass/bulkformer-source.json
+COPY --from=encoder / /opt/encoders/BulkFormer/
+RUN python -m pip check && python /opt/omiclass/smoke.py --backend bulkformer && \
+    python -m pip freeze > /opt/omiclass/bulkformer-packages.txt
+ENV OMICLASS_IMAGE_ID=omiclass-bulkformer:biu-v1

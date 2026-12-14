@@ -88,6 +88,10 @@ def test_native_api_all_heads_cv_selected_before_holdout_and_reports(tmp_path,da
     import sys
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'full_runs'))
     from _shared.native_comparison import evaluate_external
+    # This integration fixture owns its isolated output tree; production retains
+    # the benchmark's containment checks against its configured roots.
+    from _shared import common
+    monkeypatch.setattr(common, 'HOME', tmp_path)
     external=values.iloc[48:].copy();external.index=[f'external_{i}' for i in range(len(external))]
     truth=pd.Series([0,1]*8,index=external.index,dtype=float);truth.iloc[-1]=np.nan
     evaluated=evaluate_external(out,external,truth,tmp_path/'external_all')

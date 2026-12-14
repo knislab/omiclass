@@ -1,0 +1,21 @@
+# Exact compatible source adapter dependencies.
+aiohappyeyeballs==2.6.1
+aiohttp==3.13.5
+aiosignal==1.4.0
+async-timeout==5.0.1
+attrs==25.4.0
+axial-positional-embedding==0.3.12
+einops==0.8.2
+frozenlist==1.8.0
+hyper-connections==0.4.11
+local-attention==1.11.2
+multidict==6.7.1
+performer-pytorch==1.1.4
+propcache==0.4.1
+psutil==7.0.0
+torch-einops-utils==0.1.6
+torch-geometric==2.6.1
+torch-scatter==2.1.2+pt28cu128
+torch-sparse==0.6.18+pt28cu128
+tqdm==4.67.1
+yarl==1.22.0
