@@ -1,6 +1,7 @@
 # generic-classifier/config/schema.py
 from __future__ import annotations
 from pathlib import Path
+from omiclass.utils.native import model_root, bert_python
 import sys
 from typing import List, Optional, Union, Literal, Dict
 from pydantic import BaseModel, Field, model_validator, field_validator, model_serializer, ConfigDict
@@ -40,7 +41,7 @@ BulkFormerReductionCfg = EmbeddingReductionCfg
 
 class BulkFormerCfg(BaseModel):
     enabled: bool = False
-    root_dir: Path = Path("BulkFormer")
+    root_dir: Path = Field(default_factory=lambda: model_root("BulkFormer"))
     device: str = "auto"
     batch_size: int = 4
     aggregate_type: Literal["max", "mean", "median", "all"] = "mean"
@@ -93,7 +94,7 @@ class CellFMCfg(BaseModel):
     """Frozen CellFM extraction settings for sample-level RNA-seq embeddings."""
 
     enabled: bool = False
-    root_dir: Path = Path("CellFM/CellFM-torch")
+    root_dir: Path = Field(default_factory=lambda: model_root("CellFM") / "CellFM-torch")
     checkpoint_path: Optional[Path] = None
     gene_info_path: Optional[Path] = None
     gene_mapping_path: Optional[Path] = None
@@ -141,9 +142,8 @@ class CellFMCfg(BaseModel):
             self.checkpoint_path = root.parent / "weights" / "CellFM_80M_weight.ckpt"
         if self.gene_info_path is None:
             self.gene_info_path = root / "csv" / "expand_gene_info.csv"
-        if self.vendor_dir is None:
-            # The bundled checkout keeps binary dependencies next to CellFM-torch.
-            self.vendor_dir = root.parent / "vendor"
+        # New installations use declared packages, never a hidden vendor tree.
+        # Explicit historical vendor_dir settings remain valid for replay.
         return self
 
 class BulkRNABertCfg(BaseModel):
@@ -151,12 +151,12 @@ class BulkRNABertCfg(BaseModel):
 
     model_config = ConfigDict(protected_namespaces=())
     enabled: bool = False
-    root_dir: Path = Path("BulkRNABert")
+    root_dir: Path = Field(default_factory=lambda: model_root("BulkRNABert"))
     model_name: str = "bulk_rna_bert_gtex_encode"
     checkpoint_directory: Optional[Path] = None
     vocabulary_path: Optional[Path] = None
     python_executable: Path = Field(
-        default_factory=lambda: Path(sys.executable)
+        default_factory=bert_python
     )
     tpm_input_path: Optional[Path] = None
     cache_dir: Path = Path("final_results_runs/test_bulkrnabert/cache")

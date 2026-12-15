@@ -57,7 +57,12 @@ def test_original_trainer_predictions_metrics_and_rng_are_exact(tmp_path, varian
     # The local baseline added an optional separate measured-count source after
     # this historical revision. Its unset value does not change this experiment.
     assert current_values['de'].pop('training_counts_path', None) is None
-    assert current_values == old_cfg.model_dump(mode="json")
+    # Native installation no longer auto-discovers vendor dependencies. These
+    # encoders are disabled here; all scientific settings remain identical.
+    historical_values = old_cfg.model_dump(mode="json")
+    assert current_values['cellfm']['vendor_dir'] is None
+    current_values['cellfm']['vendor_dir'] = historical_values['cellfm']['vendor_dir']
+    assert current_values == historical_values
     rng = np.random.RandomState(80)
     X = pd.DataFrame(rng.lognormal(size=(48, 12)), columns=[f"g{i}" for i in range(12)])
     y = pd.Series([0, 1]*24)

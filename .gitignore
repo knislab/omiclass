@@ -8,6 +8,7 @@ dist/
 .env
 .venv/
 venv/
+/envs/
 *.log
 .DS_Store
 data/
@@ -198,7 +199,11 @@ full_runs/tests/*
 
 # Audit evidence, backups and generated documents are not release sources.
 docs/*
+!docs/installation-history.md
+!docs/native-installation-validation.md
 !docs/migration/
 docs/migration/*
 !docs/migration/*.md
 !docs/migration/*.json
+# Fresh native installation/validation outputs (environments, logs, assets).
+.native-validation/

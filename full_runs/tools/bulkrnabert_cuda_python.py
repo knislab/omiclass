@@ -14,10 +14,15 @@ import shutil
 
 sys.dont_write_bytecode = True
 FULL_RUNS = Path(__file__).resolve().parents[1]
-_legacy_python = FULL_RUNS / 'resources/runtime/bulkrnabert_cuda_0419/bin/python'
 PYTHON = Path(os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON',
-    str(_legacy_python if _legacy_python.is_file() else Path('/opt/bert/bin/python')
-        if Path('/opt/bert/bin/python').is_file() else sys.executable)))
+    sys.executable))
+try:
+    from omiclass.utils.native import settings, bert_python
+    _native = settings()
+    if _native:
+        PYTHON = bert_python()
+except ModuleNotFoundError:
+    _native = {}
 WORKER = FULL_RUNS.parent / 'omiclass/features/bulkrnabert_worker.py'
 
 
@@ -70,14 +75,25 @@ def main(argv=None):
         raise ValueError('CUDA bootstrap accepts only the existing BulkRNABERT worker script')
     if '--device' not in args or args[args.index('--device') + 1] != 'gpu':
         raise ValueError('CUDA bootstrap requires --device gpu; use the ordinary interpreter for explicit CPU tests')
+    sys.path.insert(0, str(FULL_RUNS.parent))
+    from omiclass.features.bulkrnabert_runtime import pydantic_compatibility
+    root = args[args.index('--root-dir') + 1]
     os.environ['JAX_PLATFORMS'] = 'cuda'
     os.environ.setdefault('XLA_PYTHON_CLIENT_PREALLOCATE', 'false')
     import jax
-    configure_cuda(jax)
     sys.argv = args
-    # Run the original, unchanged worker and all its original arguments.
-    with worker_attention(args):
-        runpy.run_path(str(WORKER), run_name='__main__')
+    # Preserve the article wrapper's precision scopes and original arguments.
+    previous = os.environ.get('OMICLASS_BULKRNABERT_BOOTSTRAPPED')
+    try:
+        with pydantic_compatibility(root), worker_attention(args):
+            configure_cuda(jax)
+            os.environ['OMICLASS_BULKRNABERT_BOOTSTRAPPED'] = '1'
+            runpy.run_path(str(WORKER), run_name='__main__')
+    finally:
+        if previous is None:
+            os.environ.pop('OMICLASS_BULKRNABERT_BOOTSTRAPPED', None)
+        else:
+            os.environ['OMICLASS_BULKRNABERT_BOOTSTRAPPED'] = previous
 
 
 if __name__ == '__main__':

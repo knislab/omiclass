@@ -94,7 +94,9 @@ def check_bert_runtime():
     from full_runs.tools import bulkrnabert_cuda_python as bootstrap
     environment = dict(os.environ)
     configured = Path(bootstrap.configure_runtime(environment)).expanduser().absolute()
-    python = bootstrap.PYTHON if configured == Path(bootstrap.__file__).resolve() else configured
+    # Both Omiclass wrappers accept worker scripts only, never ``python -c``.
+    managed_wrapper = configured.name == 'omiclass-bulkrnabert-python'
+    python = bootstrap.PYTHON if configured == Path(bootstrap.__file__).resolve() or managed_wrapper else configured
     if not python.is_file() or not os.access(python, os.X_OK):
         raise ValueError('BulkRNABERT CUDA Python is missing or not executable: '+str(python))
     environment.update(JAX_PLATFORMS='cuda', XLA_PYTHON_CLIENT_PREALLOCATE='false',
@@ -104,6 +106,16 @@ def check_bert_runtime():
             'devices=jax.devices("cuda"); '
             'assert devices and all(d.platform=="gpu" for d in devices); '
             'print(json.dumps({"backend":"jax","devices":len(devices)}))')
+    # Select the same pinned pip CUDA libraries as the real BERT worker before
+    # starting JAX; glibc reads LD_LIBRARY_PATH only at process startup.
+    code = ('import os,sys,sysconfig; from pathlib import Path; '
+            'nvidia=Path(sysconfig.get_path("purelib"))/"nvidia"; '
+            'directories=sorted(str(p) for p in nvidia.glob("*/lib") if p.is_dir()); '
+            'env=dict(os.environ); '
+            'env["LD_LIBRARY_PATH"]=os.pathsep.join(directories+([env["LD_LIBRARY_PATH"]] if env.get("LD_LIBRARY_PATH") else [])); '
+            'compiler=nvidia/"cuda_nvcc/bin"; '
+            'env["PATH"]=(str(compiler)+os.pathsep if compiler.is_dir() else "")+env.get("PATH",""); '
+            'os.execve(sys.executable,[sys.executable,"-I","-B","-c",'+repr(code)+'],env)')
     result = subprocess.run([str(python), '-B', '-c', code], env=environment,
                             capture_output=True, text=True, timeout=60)
     if result.returncode:

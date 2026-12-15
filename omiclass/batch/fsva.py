@@ -50,6 +50,10 @@ class FrozenSVA(ExpressionReference):
         if not executable:
             raise ValueError("Rscript executable is required for native exact fSVA")
         self.rscript_path = str(Path(executable).resolve())
+        if r_library_path is None:
+            from omiclass.utils.native import settings
+            if settings():
+                r_library_path = Path(sys.prefix) / 'lib/R/library'
         self.r_library_path = str(Path(r_library_path).resolve()) if r_library_path else None
 
     def implementation_identity(self):

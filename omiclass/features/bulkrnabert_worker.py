@@ -22,7 +22,7 @@ def require_requested_backend(jax, requested):
             raise RuntimeError('BulkRNABERT requires a CUDA-enabled jaxlib build; '
                 'installed jaxlib is CPU-only. Use the isolated BulkRNABERT CUDA runtime; '
                 'CPU fallback is disabled.')
-        devices = jax.devices('gpu')
+        devices = jax.devices('cuda')
         if not devices or any(device.platform != 'gpu' for device in devices):
             raise RuntimeError('BulkRNABERT GPU was requested but CUDA devices are unavailable; CPU fallback is disabled')
 
@@ -67,9 +67,15 @@ def main():
     if args.batch_size < 1:
         raise ValueError('batch-size must be positive')
     sys.path.insert(0, str(args.root_dir.resolve()))
-    os.environ.setdefault('XLA_PYTHON_CLIENT_PREALLOCATE', 'false')
-    if args.device != 'auto':
-        os.environ['JAX_PLATFORMS'] = args.device
+    # Load sibling framework code, never another environment's site-packages.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from bulkrnabert_runtime import execution, prepare_cuda_libraries
+    prepare_cuda_libraries(args.device)
+    with execution(args.root_dir, args.device):
+        _extract(args)
+
+
+def _extract(args):
 
     import numpy as np
     import pandas as pd
@@ -149,6 +155,11 @@ def main():
                 'jax': jax.__version__, 'haiku': hk.__version__, 'numpy': np.__version__,
                 'python_executable': sys.executable,
                 'devices': [str(d) for d in jax.devices()]}
+    maps = Path('/proc/self/maps')
+    if maps.is_file():
+        metadata['loaded_cuda_libraries'] = sorted({line.split(maxsplit=5)[-1] for line in maps.read_text().splitlines()
+            if '/' in line and any(name in line for name in
+                ('libcuda','libcublas','libcudnn','libcufft','libcusolver','libcusparse','libnccl','libnvrtc','libnvJitLink'))})
     import resource
     metadata['process_high_water_rss_kib']=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     metadata['device_memory_stats']=[]

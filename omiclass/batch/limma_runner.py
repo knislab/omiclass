@@ -2,6 +2,8 @@ import numpy as np
 import pandas as pd
 import json
 import os
+from omiclass.utils.native import configure_r
+configure_r()
 import rpy2.robjects as ro
 from rpy2.robjects.packages import importr
 try:

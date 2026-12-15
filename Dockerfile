@@ -25,8 +25,9 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 COPY environment.yml /tmp/environment.yml
+COPY installation/requirements-native.txt /tmp/installation/requirements-native.txt
 
-RUN micromamba env create -f /tmp/environment.yml && \
+RUN cd /tmp && CONDA_CHANNEL_PRIORITY=flexible micromamba env create -f /tmp/environment.yml && \
     micromamba clean --all --yes
 
 RUN mkdir -p /opt/omiclass-docker && \

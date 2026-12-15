@@ -1,28 +1,19 @@
 # Omiclass
 
-Omiclass trains and evaluates the existing marker-based RF, LightGBM, XGBoost and logistic-regression stacked ensemble workflows. The opt-in foundation API exposes 104 pooled/token configurations for BulkFormer, CellFM and BulkRNABert while preserving their separate training protocols.
+Omiclass trains and evaluates marker-based RF, LightGBM, XGBoost and logistic-regression stacked ensemble workflows. It includes 104 pooled/token configurations for BulkFormer, CellFM and BulkRNABert while preserving their separate training protocols.
 
 This is a **private publication candidate**. The software license, annotation/data redistribution permissions and some external encoder assets remain unresolved. No license is granted by this README. Version `0.0.0.dev0` is a packaging-validation placeholder, not a published release.
 
 ## Installation
 
-The validation baseline is Linux with Python 3.9. Use a new environment owned by you; do not install into an experiment environment.
+Install the complete native framework in a new Linux x86_64 / Python 3.10 Conda environment. Existing environments are not changed. Encoder source and pretrained assets stay outside the repository.
 
 ```bash
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+bash install.sh --prefix "$HOME/omiclass-env" --models /absolute/path/to/models
+conda activate "$HOME/omiclass-env"
 ```
 
-The package retains `api.run`, `api.predict` and `omiclass.*` import paths. The numerical dependency bounds reflect the corrected implementation's tested family of versions; cross-version saved-model compatibility is not guaranteed. For R-backed DE/correction, create the Conda environment from the repository root, then install the source:
-
-```bash
-conda env create -f environment.yml
-conda activate omiclass_env
-python -m pip install --no-deps -e .
-```
-
-See [installation and validation](docs/installation.md), [encoder setup and required assets](docs/encoders.md), and [licensing/resource exclusions](docs/licensing.md). Core installation does not install encoder checkpoints, a CellFM port, JAX, or GPU binaries. CPU neural-head tests additionally require the `foundation` extra.
+The package retains `api.run`, `api.predict` and `omiclass.*` import paths. See [installation, exact replay and validation](docs/installation.md), [encoder acquisition and required assets](docs/encoders.md), and [licensing/resource exclusions](docs/licensing.md). The native procedure includes R, neural heads and all three encoder dependency stacks; model assets are acquired separately. Installation success and scientific/GPU validation are reported separately.
 
 ## Inputs and marker-based training
 

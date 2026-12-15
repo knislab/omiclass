@@ -37,7 +37,11 @@ def _resolve_paths(cfg):
     backend = getattr(cfg, extraction.backend_name(cfg))
     for name, value in backend:
         if isinstance(value, Path):
-            setattr(backend, name, value.expanduser().resolve())
+            # A virtualenv's Python is often a symlink to its base interpreter.
+            # Its lexical directory selects pyvenv.cfg and must survive both
+            # training and saved-bundle prediction configuration round trips.
+            path = value.expanduser()
+            setattr(backend, name, path.absolute() if name == 'python_executable' else path.resolve())
     for key in ['gene_lengths_path', 'annotation_path']:
         if getattr(cfg.normalization, key) is not None:
             setattr(cfg.normalization, key, Path(getattr(cfg.normalization, key)).expanduser().resolve())

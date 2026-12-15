@@ -82,3 +82,5 @@ full_runs/tools/*
 !full_runs/tools/bulkrnabert_attention.py
 !full_runs/tools/bulkrnabert_validation.py
 !full_runs/tools/bulkrnabert_cuda_python.py
+.native-validation
+/envs/

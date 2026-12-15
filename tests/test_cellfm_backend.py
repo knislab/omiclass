@@ -71,7 +71,9 @@ def test_cellfm_resource_defaults_follow_root_dir(tmp_path):
     cfg = load_config({**_base(tmp_path), "cellfm_root_dir": str(root)})
     assert cfg.cellfm.gene_info_path == root / "csv" / "expand_gene_info.csv"
     assert cfg.cellfm.checkpoint_path == root.parent / "weights" / "CellFM_80M_weight.ckpt"
-    assert cfg.cellfm.vendor_dir == root.parent / "vendor"
+    assert cfg.cellfm.vendor_dir is None
+    explicit = CellFMCfg(root_dir=root, vendor_dir=root.parent / "vendor")
+    assert explicit.vendor_dir == root.parent / "vendor"
     assert cfg.cellfm.num_views == 20
     assert CellFMCfg(num_views=1).num_views == 1
 

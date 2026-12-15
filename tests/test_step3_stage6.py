@@ -532,6 +532,9 @@ def test_isolated_bert_worker_writes_fixed_identity_contract_without_real_jax(tm
     monkeypatch.setattr(sys, 'path', list(sys.path))
     monkeypatch.setenv('JAX_PLATFORMS', 'cpu')
     monkeypatch.setenv('XLA_PYTHON_CLIENT_PREALLOCATE', 'false')
+    # This serialization-only fixture stubs JAX/model math. Real precision and
+    # bounded attention are exercised by the native checkpoint/math validation.
+    monkeypatch.setenv('OMICLASS_BULKRNABERT_BOOTSTRAPPED', '1')
     monkeypatch.setattr(sys, 'argv', ['worker', '--root-dir', str(tmp_path), '--checkpoint-directory', str(tmp_path),
         '--input', str(packet), '--output', str(output), '--token-dir', str(cache), '--device', 'cpu'])
     worker.main()

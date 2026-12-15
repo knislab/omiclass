@@ -8,9 +8,11 @@ import sys
 
 def load_checkpoint(root_dir, checkpoint_directory):
     sys.path.insert(0,str(Path(root_dir).resolve()))
-    from multiomics_open_research.bulk_rna_bert.pretrained import get_bulkrnabert_pretrained_model
-    return get_bulkrnabert_pretrained_model('bulk_rna_bert_gtex_encode',embeddings_layers_to_save=(4,),
-        checkpoint_directory=str(Path(checkpoint_directory).resolve()))
+    from omiclass.features.bulkrnabert_runtime import pydantic_compatibility
+    with pydantic_compatibility(root_dir):
+        from multiomics_open_research.bulk_rna_bert.pretrained import get_bulkrnabert_pretrained_model
+        return get_bulkrnabert_pretrained_model('bulk_rna_bert_gtex_encode',embeddings_layers_to_save=(4,),
+            checkpoint_directory=str(Path(checkpoint_directory).resolve()))
 
 
 def first_sample(tokenizer, config, input_path=None):

@@ -1,0 +1,9 @@
+{
+  "format_version": 1,
+  "conda_artifacts": 344,
+  "pip_artifacts": 61,
+  "files": {
+    "conda-explicit.txt": "4d2ca43fd6a33c227cd26c7fdf28f627599bb1e52f56e5b86ecce5fc8338adea",
+    "pip-requirements.txt": "025f13402601cfc1747a11185718ef2d218aa3a71563f273bb5983a36e7ae6d9"
+  }
+}

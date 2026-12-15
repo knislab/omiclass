@@ -14,7 +14,9 @@ SEEDS = (11, 61, 73, 80, 89)
 
 
 def source_root():
-    return Path(os.environ.get('OMICLASS_SOURCE_ROOT', Path(__file__).resolve().parents[1])).resolve()
+    from omiclass.utils.native import settings
+    default = settings().get('source_root') or Path(__file__).resolve().parents[1]
+    return Path(os.environ.get('OMICLASS_SOURCE_ROOT', default)).resolve()
 
 
 def merge(base, update):
@@ -38,6 +40,14 @@ def load(path=None, overrides=None, environ=None):
                 run_tag='biu_fresh_v1', retention='resume', source_root=str(source_root()),
                 commands={}, producer_ids={}, resources={}, runtime='local', images={},
                 rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto')
+    from omiclass.utils.native import settings
+    native = settings()
+    if native:
+        data.update(commands={'python': sys.executable},
+                    rscript=str(Path(sys.prefix) / 'bin/Rscript'),
+                    r_library=str(Path(sys.prefix) / 'lib/R/library'))
+        if native.get('models_root'):
+            data['roots']['models'] = native['models_root']
     if location:
         document = json.loads(Path(location).read_text())
         if set(document) - set(data):

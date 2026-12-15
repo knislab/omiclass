@@ -2,12 +2,14 @@ name: omiclass_env
 channels:
   - conda-forge
   - bioconda
+  - pytorch
+  - nvidia
   - nodefaults
 dependencies:
-  - python=3.9
-  - pip
-  - setuptools>=58
-  - wheel
+  - python=3.10.16
+  - pip=24.3.1
+  - setuptools=75.3.0
+  - wheel=0.45.1
   - numpy=1.26
   - pandas=2.2
   - scipy=1.13
@@ -16,8 +18,8 @@ dependencies:
   - scikit-optimize=0.10
   - xgboost=2.1
   - lightgbm=4.5
-  - joblib>=1.4,<2
-  - pydantic>=2,<3
+  - joblib=1.5.2
+  - pydantic=2.0.3
   - pyyaml>=6,<7
   - matplotlib>=3.7,<4
   - seaborn>=0.12,<0.14
@@ -31,3 +33,15 @@ dependencies:
   - bioconductor-sva
   - bioconductor-biocparallel
   - rpy2>=3.5,<3.6
+  - bioconductor-preprocesscore=1.64
+  # PyPI Arrow is selected below: Conda Arrow and MindSpore ship incompatible
+  # libglog.so.2 ABIs and cannot safely coexist in one process.
+  - openpyxl=3.1
+  - pytest=8.3
+  # Conda Torch has no pip NVIDIA exact pins. Its own CUDA libraries and JAX's
+  # pip CUDA libraries live in distinct directories; encoders use subprocesses.
+  - pytorch::pytorch=2.5.1=py3.10_cuda12.4_cudnn9.1.0_0
+  - pytorch::pytorch-cuda=12.4
+  - mkl=2023.2
+  - pip:
+      - -r installation/requirements-native.txt

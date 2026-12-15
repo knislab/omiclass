@@ -124,7 +124,8 @@ class BulkRNABertFeatureExtractor:
         output_path = workdir / 'output.npz'
         np.savez(input_path, tpm=values, sample_ids=np.asarray(sample_ids, dtype=str),
                  gene_ids=np.asarray(Path(cfg.vocabulary_path).read_text().splitlines(), dtype=str))
-        command = [str(Path(cfg.python_executable).expanduser().resolve()),
+        command = [str(Path(os.environ.get('OMICLASS_BULKRNABERT_PYTHON',
+                                         cfg.python_executable)).expanduser().absolute()),
                    str(Path(__file__).with_name('bulkrnabert_worker.py').resolve()),
                    '--root-dir', str(Path(cfg.root_dir).resolve()),
                    '--checkpoint-directory', str(Path(cfg.checkpoint_directory).resolve()),
@@ -138,7 +139,7 @@ class BulkRNABertFeatureExtractor:
         env['JAX_COMPILATION_CACHE_DIR'] = str(workdir / 'jax')
         env['XDG_CACHE_HOME'] = str(workdir / 'cache')
         env.setdefault('XLA_PYTHON_CLIENT_PREALLOCATE', 'false')
-        print('[bulkrnabert] Extracting frozen embeddings in separate Python environment.', flush=True)
+        print('[bulkrnabert] Extracting frozen embeddings in an isolated worker process.', flush=True)
         try:
             subprocess.run(command, env=env, check=True)
         except (OSError, subprocess.CalledProcessError) as exc:
@@ -171,6 +172,8 @@ class BulkRNABertFeatureExtractor:
             'vocabulary_sha256': sha256_file(Path(cfg.vocabulary_path)),
             'implementation': {str(p.relative_to(cfg.root_dir)): sha256_file(p) for p in source_files},
             'worker_sha256': sha256_file(Path(__file__).with_name('bulkrnabert_worker.py')),
+            'runtime_sha256': {name: sha256_file(Path(__file__).with_name(name)) for name in
+                              ('bulkrnabert_runtime.py', 'bulkrnabert_attention.py')},
             'expression_sha256': hashlib.sha256(values.tobytes()).hexdigest(),
             'sample_ids': sample_ids, 'device': cfg.device, 'batch_size': cfg.batch_size,
             'pooling': 'embeddings_4_gene_mean', 'preprocessing': 'official_log10_TPM_then_tokenizer',

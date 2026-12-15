@@ -155,14 +155,19 @@ def run_probe(args,report,report_dir):
 
 
 def main():
+    from omiclass.utils.native import model_root
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root-dir',type=Path,default=Path('/data01/private/projects/omiclass/BulkRNABert'))
-    parser.add_argument('--checkpoint-directory',type=Path,default=Path('/data01/private/projects/omiclass/BulkRNABert/checkpoints'))
+    parser.add_argument('--root-dir',type=Path,default=model_root('BulkRNABert'))
+    parser.add_argument('--checkpoint-directory',type=Path)
     parser.add_argument('--input',type=Path,help='Existing aligned worker-input.npz; first sample only')
     parser.add_argument('--reference',type=Path,help='Original dense CPU reference with tokens, pooled and checksum')
     parser.add_argument('--report-dir',type=Path,help='New directory for diagnostics; must not exist (default: unique /tmp directory)')
     parser.add_argument('--diagnostic-only',action='store_true',help='Stop after the short comparisons; skip full-length sample')
     args=parser.parse_args()
+    if args.checkpoint_directory is None:
+        args.checkpoint_directory=args.root_dir/'checkpoints'
+    from omiclass.features.bulkrnabert_runtime import prepare_cuda_libraries
+    prepare_cuda_libraries('gpu')
     if args.input and args.reference:
         parser.error('Choose --input or --reference, not both')
     if args.report_dir:

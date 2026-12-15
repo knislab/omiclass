@@ -168,6 +168,10 @@ def test_dynamic_jobs_respects_allocation_and_nested_region(tmp_path, monkeypatc
 def test_search_divides_allocation_between_folds_and_estimator(monkeypatch):
     from omiclass.train.execution import fit_grid
     from sklearn.model_selection import GridSearchCV
+    # This unit test simulates a 12-CPU allocation; the validation runner may
+    # itself be restricted to fewer CPUs. GridSearchCV.fit is mocked below.
+    monkeypatch.setattr(os, 'sched_getaffinity', lambda pid: set(range(12)))
+    monkeypatch.delenv('SLURM_CPUS_PER_TASK', raising=False)
     X, y = values()
     observed = {}
     def audited(self, X, y, **kwargs):

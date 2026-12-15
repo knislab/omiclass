@@ -1,4 +1,6 @@
 include README.md setup.cfg setup.py pyproject.toml pytest.ini environment.yml Dockerfile .dockerignore
+include install.sh docs/installation-history.md docs/native-installation-validation.md
+recursive-include installation *.txt *.json
 recursive-include omiclass *.py *.R *.md
 include docs/encoders.md docs/foundation-api.md docs/installation.md docs/licensing.md docs/pair_markers.md docs/reference_preprocessing.md docs/release-readiness-report.md
 recursive-include tests *.py
@@ -18,6 +20,7 @@ include docker/Dockerfile.cpu docker/Dockerfile.bulkformer docker/Dockerfile.cel
 recursive-include docs/migration *.md *.json
 prune .step3-validation
 prune .git
+prune .native-validation
 prune BulkFormer
 prune BulkRNABert
 prune CellFM

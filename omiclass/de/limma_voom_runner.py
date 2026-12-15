@@ -17,6 +17,8 @@ from omiclass.utils.toolbox import get_class_display_name
 from omiclass.utils.r_context import r_context
 def _r_runtime():
     try:
+        from omiclass.utils.native import configure_r
+        configure_r()
         import rpy2.robjects as ro
         try:
             from rpy2.rinterface_lib.embedded import RRuntimeError
