@@ -5,7 +5,6 @@ user configuration occurs. afterany lets independent work survive failures; the
 worker refuses to consume any non-complete prerequisite.
 """
 from collections import defaultdict
-import copy
 from pathlib import Path
 import shlex
 import subprocess
@@ -15,13 +14,8 @@ from .io import atomic,identity
 
 
 def profile(config,node):
-    resources=config.get('resources',{})
-    result=copy.deepcopy(resources.get('default',dict(cpus=1,memory='4G',time='01:00:00')))
-    result.update(resources.get(node['stage'],{}))
-    result.update(resources.get(node['backend'],{}) if node['stage'] in ('extract','predict-extract') else {})
-    if node.get('requires_gpu'):result.setdefault('gpus',1)
-    else:result.pop('gpus',None)
-    return result
+    from .profiles import profile as effective
+    return effective(config,node)
 
 
 def batches(graph):
@@ -151,6 +145,8 @@ def submit(graph,manifest,directory,*,execute=False,runner=None,retry_ids=None):
             '--mem='+str(profile_.get('memory','4G')),'--time='+str(profile_.get('time','01:00:00')),
             '--signal=B:USR1@'+str(profile_.get('warning_seconds',120)),
             '--output='+str(Path(config['roots']['logs'])/config['run_tag']/'slurm-%A_%a.log')]
+        if profile_.get('gpu_type') and profile_.get('gpus') and ':' not in str(profile_['gpus']):
+            profile_=dict(profile_,gpus=profile_['gpu_type']+':'+str(profile_['gpus']))
         for key,flag in [('partition','--partition'),('account','--account'),('qos','--qos'),('constraint','--constraint'),('gpus','--gpus')]:
             if profile_.get(key) is not None:argv+=[flag+'='+str(profile_[key])]
         if dependencies:argv+=['--dependency=afterany:'+':'.join(sorted(dependencies))]

@@ -1,6 +1,7 @@
 """Bounded model-task scheduling checks; no manuscript runs or GPU extraction."""
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -57,7 +58,8 @@ def test_entrypoint_preview_contains_only_brca_internal(lane, expected):
         cwd='/tmp', capture_output=True, text=True, check=True)
     output = json.loads(result.stdout)
     assert output['task'] == 'brca/internal' and 'dataset_schedule' not in output
-    assert output['scheduling'] == dict(dataset='brca/internal', max_parallel_tasks=min(16, expected),
+    available=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else os.cpu_count() or 1
+    assert output['scheduling'] == dict(dataset='brca/internal', max_parallel_tasks=min(16, expected, available),
         model_tasks=expected, per_task_n_jobs=1, cv_parallelism=1)
     assert output['schema_validation'] == 'passed'
     assert output['classification_configurations'] == expected

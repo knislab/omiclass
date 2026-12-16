@@ -49,7 +49,8 @@ def test_bootstrap_forwards_original_worker_arguments_and_sets_cuda_first(monkey
         devices=lambda backend: events.append(('devices',backend)) or [SimpleNamespace(platform='gpu')])
     monkeypatch.setitem(sys.modules,'jax',fake)
     monkeypatch.setattr(bootstrap,'worker_attention',lambda args: nullcontext())
-    args=[str(bootstrap.WORKER),'--device','gpu','--seed','11','--input-scale','log10_tpm']
+    args=[str(bootstrap.WORKER),'--root-dir','/fixture/BulkRNABert',
+          '--device','gpu','--seed','11','--input-scale','log10_tpm']
     monkeypatch.setattr(bootstrap.runpy,'run_path',lambda path,run_name:events.append(('run',path,run_name,list(sys.argv))))
     monkeypatch.setattr(sys,'argv',['bootstrap'])
     monkeypatch.setenv('JAX_PLATFORMS','gpu')

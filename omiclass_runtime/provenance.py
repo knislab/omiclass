@@ -3,6 +3,29 @@ from pathlib import Path
 
 from .io import sha256
 
+
+def runtime_identity(config):
+    """Dependency bytes/versions, not CPU/RAM/scheduler allocation settings."""
+    import importlib.metadata
+    import sys
+    from .io import identity
+    from omiclass.utils.native import settings
+    packages={}
+    for name in ('numpy','pandas','scipy','scikit-learn','scikit-optimize',
+                 'imbalanced-learn','xgboost','lightgbm','torch','torch-geometric',
+                 'torch-sparse','performer-pytorch','mindspore','scanpy','anndata',
+                 'jax','jaxlib','dm-haiku','pydantic','joblib','pyarrow'):
+        try:packages[name]=importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:packages[name]=None
+    library=Path(config.get('r_library') or Path(sys.prefix)/'lib/R/library')
+    r_packages={name:sha256(library/name/'DESCRIPTION') for name in
+                ('limma','edgeR','sva','jsonlite','BiocParallel','preprocessCore')
+                if (library/name/'DESCRIPTION').is_file()}
+    bert=config.get('bert_python')
+    bert=str(Path(bert).parent.resolve()/Path(bert).name) if bert else None
+    return identity(dict(python=sys.version,packages=packages,r_packages=r_packages,
+                         native_specification=settings().get('specification'),bert_python=bert))
+
 SHARED=('__init__','common','catalogue','runner','worker','inputs','references','compatibility',
         'verification','execution_scheduler','third_cohort','resume_compat','native_comparison')
 TOOLS=('cpu_job_runtime','dataset_labels','old_stacking_launch_guard','bulkrnabert_attention',

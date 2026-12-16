@@ -46,6 +46,22 @@ def parser():
     slurm.add_argument('--manifest',type=Path,required=True);slurm.add_argument('--directory',type=Path)
     slurm.add_argument('--submit',action='store_true');slurm.add_argument('--retry',action='store_true')
     slurm.add_argument('--retry-stale',action='store_true',help='Explicitly include unverified stale workers; execution locks still reject live duplicates')
+    pooled=sub.add_parser('pool-submit',help='Preview or explicitly submit independent native allocation pools')
+    pooled.add_argument('--manifest',type=Path,required=True)
+    pooled.add_argument('--submit',action='store_true')
+    pooled.add_argument('--resume',action='store_true',help='Clear cancellation and reset exhausted, unlocked retries')
+    dispatcher=sub.add_parser('pool-run',help='Run a ready queue inside one existing allocation; preview by default')
+    dispatcher.add_argument('--manifest',type=Path,required=True)
+    dispatcher.add_argument('--pool',required=True)
+    dispatcher.add_argument('--execute',action='store_true')
+    dispatcher.add_argument('--deadline',type=float,help='Optional earlier UTC Unix deadline')
+    resources=sub.add_parser('pool-report',help='Read-only resource measurements and unapplied recommendations')
+    resources.add_argument('--manifest',type=Path,required=True)
+    resources.add_argument('--json',action='store_true')
+    resources.add_argument('--scheduler',action='store_true',help='Read Slurm allocation accounting, including queued pool jobs')
+    cancel=sub.add_parser('pool-cancel',help='Preview cancellation or explicitly cancel this selection\'s allocations')
+    cancel.add_argument('--manifest',type=Path,required=True)
+    cancel.add_argument('--execute',action='store_true')
     inventory=sub.add_parser('inventory',help='External dependency manifest, with no patient data')
     inventory.add_argument('--output',type=Path)
     preflight=sub.add_parser('preflight',help='Read-only schema/hash/runtime compatibility checks')
@@ -82,7 +98,7 @@ def emit(value):
 def main(argv=None):
     args=parser().parse_args(argv)
     try:
-        if args.command in ('status','worker','run-local','slurm','storage'):
+        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel'):
             graph=checked_graph(args.manifest);config=graph['config']
         else:config=configuration(args)
         if args.command=='plan':
@@ -160,6 +176,25 @@ def main(argv=None):
             with activate(config):
                 initialize(config)
                 emit(submit(graph,args.manifest,owned(directory),execute=args.submit,retry_ids=retry))
+        elif args.command=='pool-submit':
+            from .pool_slurm import submit
+            emit(submit(graph,execute=args.submit,resume=args.resume))
+        elif args.command=='pool-run':
+            from .pool_slurm import preview
+            if not args.execute:
+                emit(preview(graph))
+            else:
+                from .pool_dispatch import Dispatcher
+                result=Dispatcher(graph,args.manifest,args.pool,deadline=args.deadline).run()
+                emit(result)
+                return 0 if result['status']=='complete' else 75
+        elif args.command=='pool-report':
+            from .pool_report import report,terminal
+            result=report(graph,query_scheduler=args.scheduler)
+            emit(result) if args.json else print(terminal(result))
+        elif args.command=='pool-cancel':
+            from .pool_slurm import cancel
+            emit(cancel(graph,execute=args.execute))
         elif args.command=='inventory':
             from .assets import inventory
             result=inventory(config)

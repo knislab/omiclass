@@ -120,12 +120,16 @@ def adapter(original, *, consumer=False, producer_id=None, index=None):
         if base is None:
             raise ValueError('Certified extraction requires a configured artifact root')
         directory=base/'frozen-products-v1'/key
+        from .metrics import track_paths
+        track_paths(directory)
         with lock(directory.with_suffix('.lock')):
             document=directory/'product.json'
+            reused=document.is_file()
             if not document.is_file():
                 if consumer:
                     raise ValueError('Extraction dependency has not completed: '+key)
                 pending=directory.with_name('.pending-'+key+'-'+uuid4().hex)
+                track_paths(pending)
                 pending.mkdir(parents=True,exist_ok=False)
                 start=time.monotonic()
                 with encoder_mode(cfg,spec['backend']),normalized_input(counts,cfg,metadata,options):
@@ -162,7 +166,7 @@ def adapter(original, *, consumer=False, producer_id=None, index=None):
             deps.extend(manifest.get('dependencies',[]))
             write_json(out/'portable.shared_artifacts.json',dict(dependencies=deps,request_id=key))
             if index is not None:
-                index.append(dict(request_id=key,manifest=str(document),sha256=sha256(document)))
+                index.append(dict(request_id=key,manifest=str(document),sha256=sha256(document),reused=reused))
             handle=dict(format='omiclass-frame-v1',path=str(directory/'features.npz'),
                         sha256=manifest['files']['features.npz'])
             return Extraction(frame,read(directory/'metadata.json'),
@@ -181,6 +185,20 @@ def installed(*,consumer=False,producer_id=None,index=None):
         extraction.extract=original
 
 
+def normalization_request(counts,cfg,metadata=None,options=None):
+    """Same conversion/correction identity, independent of extraction RNG.
+
+    continuous_input and limma correct_input do not use the extraction seed or
+    CellFM view RNG. All inputs, ordering, reference configuration, model assets
+    and legacy view options remain bound. Fitted transforms never use this key.
+    """
+    spec=request(counts,cfg,metadata,options)
+    spec.get('foundation',{}).pop('extraction_seed',None)
+    spec.get('foundation',{}).pop('seed_policy',None)
+    spec.get('encoder',{}).pop('random_state',None)
+    return spec
+
+
 def normalize(counts,cfg,metadata=None,**options):
     """CPU-only sample-local conversion and configured cohort correction.
 
@@ -189,11 +207,15 @@ def normalize(counts,cfg,metadata=None,**options):
     """
     from omiclass.foundation import extraction
     from omiclass.foundation.io import save_frame
-    spec=request(counts,cfg,metadata,options);key=identity(spec)
-    directory=root('artifacts')/'normalized-products-v1'/key
+    spec=normalization_request(counts,cfg,metadata,options);key=identity(spec)
+    directory=root('artifacts')/'normalized-products-v2'/key
+    from .metrics import track_paths
+    track_paths(directory)
     with lock(directory.with_suffix('.lock')):
+        reused=(directory/'product.json').is_file()
         if not (directory/'product.json').is_file():
             pending=directory.with_name('.pending-'+key+'-'+uuid4().hex)
+            track_paths(pending)
             pending.mkdir(parents=True,exist_ok=False)
             started=time.monotonic()
             frame=extraction.continuous_input(counts,cfg,**options)
@@ -214,7 +236,7 @@ def normalize(counts,cfg,metadata=None,**options):
             actual=runtime('normalization')
             if any(document['producer'].get(k)!=actual.get(k) for k in ('packages','python','r_packages')):
                 raise ValueError('Normalization runtime changed; pin a producer ID or use a new run')
-    return dict(manifest=str(directory/'product.json'),sha256=sha256(directory/'product.json'))
+    return dict(manifest=str(directory/'product.json'),sha256=sha256(directory/'product.json'),reused=reused)
 
 
 @contextmanager
@@ -222,8 +244,8 @@ def normalized_input(counts,cfg,metadata,options):
     """Use a certified CPU preparation when supplied; local direct fits still work."""
     from omiclass.foundation import extraction
     from omiclass.foundation.io import load_frame,write_json
-    spec=request(counts,cfg,metadata,options)
-    directory=root('artifacts')/'normalized-products-v1'/identity(spec)
+    spec=normalization_request(counts,cfg,metadata,options)
+    directory=root('artifacts')/'normalized-products-v2'/identity(spec)
     document=directory/'product.json'
     if not document.is_file():
         if os.environ.get('OMICLASS_REQUIRE_NORMALIZED'):

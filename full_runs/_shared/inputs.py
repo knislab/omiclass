@@ -59,6 +59,13 @@ def source_identities(plan):
 
 def write_matrix(source, destination, columns):
     """Keep measurements and the entire gene axis; only align sample columns."""
+    if os.environ.get('OMICLASS_PORTABLE'):
+        from omiclass_runtime.preparation import matrix
+        return matrix(source, owned(destination), columns, _write_matrix)
+    return _write_matrix(source, destination, columns)
+
+
+def _write_matrix(source, destination, columns):
     from omiclass.utils.io import load_matrix
     from omiclass.utils.identifiers import validate_frame_identifiers
     source, destination=Path(source), owned(destination)

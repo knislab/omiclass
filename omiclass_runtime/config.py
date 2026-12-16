@@ -39,7 +39,7 @@ def load(path=None, overrides=None, environ=None):
     data = dict(version=1, roots={name: str(work / name) for name in ROOTS},
                 run_tag='biu_fresh_v1', retention='resume', source_root=str(source_root()),
                 commands={}, producer_ids={}, resources={}, runtime='local', images={},
-                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto')
+                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto', pool={})
     from omiclass.utils.native import settings
     native = settings()
     if native:
@@ -95,6 +95,11 @@ def load(path=None, overrides=None, environ=None):
                 raise ValueError('Directory roots must be disjoint: '+key+' / '+other)
     if location:
         data['_config_path'] = str(Path(location).resolve())
+    from .profiles import validate as validate_resources
+    validate_resources(data)
+    if data['pool']:
+        from .pool_config import validate as validate_pool
+        validate_pool(data['pool'])
     return data
 
 

@@ -52,9 +52,10 @@ def allocation(config,node,directory):
     from .slurm import profile as resource_profile
     profile=resource_profile(config,node)
     cpus=cpu_limit(profile.get('cpus',1))
-    scratch=Path(tempfile.mkdtemp(prefix='omiclass-'+node['stage']+'-',dir=config['roots']['scratch']))
     from omiclass.utils.scratch import validate_root
-    validate_root(scratch)
+    scratch_parent=os.environ.get('OMICLASS_POOL_SCRATCH',config['roots']['scratch'])
+    validate_root(scratch_parent)
+    scratch=Path(tempfile.mkdtemp(prefix='omiclass-'+node['stage']+'-',dir=scratch_parent))
     required=int(float(profile.get('scratch_minimum_gib',0))*1024**3)
     if shutil.disk_usage(scratch).free<required:
         scratch.rmdir();raise ValueError('Insufficient configured local scratch reservation')
@@ -70,6 +71,7 @@ def allocation(config,node,directory):
         NUMBA_CACHE_DIR=str(scratch/'numba'),XDG_CACHE_HOME=str(scratch/'cache'),
         OMICLASS_CACHE_ROOT=str(cache),OMICLASS_CHECKPOINT_ROOT=str(checkpoint),
         OMICLASS_PROGRESS_FILE=str(logs/'progress.jsonl'),
+        OMICLASS_RESOURCE_PATHS_FILE=str(directory/'resource_paths.json'),
         OMICLASS_REQUIRE_NORMALIZED='1' if node['stage'] in ('extract','predict-extract') else '',
         OMICLASS_ARTIFACT_PIN_FILE=str(directory/'artifact_dependencies.json'))
     for name in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','BLIS_NUM_THREADS',
@@ -81,8 +83,10 @@ def allocation(config,node,directory):
     atomic(scratch/'allocation.json',dict(jobs=cpus))
     old={k:os.environ.get(k) for k in values};os.environ.update(values);tempfile.tempdir=None
     started=time.monotonic();before=resource.getrusage(resource.RUSAGE_SELF)
+    before_children=resource.getrusage(resource.RUSAGE_CHILDREN)
     atomic(directory/'lifecycle.json',dict(version=1,checkpoint=str(checkpoint),cache=str(cache),
         outputs=str(directory),logs=str(logs),policy=config['retention'],node=node['id']))
+    atomic(directory/'resource_paths.json',dict(paths=[]))
     from .metrics import Meter
     meter=Meter(scratch).start()
     workers_stopped=False
@@ -98,9 +102,12 @@ def allocation(config,node,directory):
     finally:
         from omiclass.utils.scratch import cleanup
         after=resource.getrusage(resource.RUSAGE_SELF)
+        after_children=resource.getrusage(resource.RUSAGE_CHILDREN)
         sampled=meter.finish()
         atomic(directory/'measurements.json',dict(elapsed_seconds=time.monotonic()-started,
             process_cpu_seconds=after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime,
+            worker_tree_cpu_seconds=(after.ru_utime+after.ru_stime-before.ru_utime-before.ru_stime+
+                after_children.ru_utime+after_children.ru_stime-before_children.ru_utime-before_children.ru_stime),
             process_high_water_rss_kib=after.ru_maxrss,cpus=cpus,
             slurm_job_id=os.environ.get('SLURM_JOB_ID'),slurm_array_task_id=os.environ.get('SLURM_ARRAY_TASK_ID'),
             memory_scope='process high-water RSS plus separately sampled descendant RSS/PSS',sampled=sampled,
@@ -287,7 +294,7 @@ def run_node(graph,node_id,*,allow_blocked=False):
         raise ValueError('Scientifically blocked: '+'; '.join(node['reasons']))
     with activate(config):
         bootstrap(config)
-        from .provenance import source_inventory
+        from .provenance import source_inventory,runtime_identity
         if graph.get('source_manifest') and source_inventory(config['source_root'])!=graph['source_manifest']:
             raise ValueError('Runtime source changed since planning; generate a new plan from the intended revision')
         if node.get('consume_only'):
@@ -318,6 +325,8 @@ def run_node(graph,node_id,*,allow_blocked=False):
                 state=directory/'state.json';previous=read(state) if state.exists() else {}
                 attempt=int(previous.get('attempt_number',0))+1
                 record=dict(version=1,node=node['id'],status='running',attempt_number=attempt,
+                    node_identity=identity(node),source_identity=identity(graph.get('source_manifest',{})),
+                    runtime_identity=runtime_identity(config),
                     graph_identity=graph['identity'],started_at=time.time(),pid=os.getpid(),
                     hostname=__import__('socket').gethostname(),slurm_job_id=os.environ.get('SLURM_JOB_ID'),
                     slurm_array_job_id=os.environ.get('SLURM_ARRAY_JOB_ID'),

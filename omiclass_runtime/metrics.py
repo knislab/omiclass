@@ -7,6 +7,19 @@ import time
 from .storage import measure
 
 
+def track_paths(*paths):
+    """Attribute managed shared products to the stage using them, without
+    charging shared bytes exclusively to one concurrent consumer."""
+    location=os.environ.get('OMICLASS_RESOURCE_PATHS_FILE')
+    if not location:
+        return
+    from .io import atomic,lock,read
+    path=Path(location)
+    with lock(path.with_suffix('.lock')):
+        existing=read(path).get('paths',[]) if path.is_file() else []
+        atomic(path,dict(paths=sorted(set(existing)|{str(Path(p).absolute()) for p in paths})))
+
+
 def process_tree(pid):
     found=set();todo=[pid]
     while todo:

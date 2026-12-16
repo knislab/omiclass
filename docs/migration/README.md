@@ -1,5 +1,9 @@
 # Portable Omiclass article benchmark
 
+Optional [native allocation pools](allocation-pools.md) reuse this DAG inside
+independent CPU/GPU Slurm allocations, with dynamic resource admission and
+cross-allocation claims. The existing local and array interfaces remain available.
+
 This runtime starts a **new benchmark**. It uses seeds **11, 61, 73, 80, 89**, the existing 23 workflows, and native family-selecting honest stacking. Scientific configuration comes from `full_runs/config/registry.json` and `profiles.json`. Operational configuration selects directories, execution environments and resource allocations. Historical results, caches and receipts are not imported. Portable contexts clear inherited legacy cache/compatibility aliases for the duration of managed execution.
 
 See [implementation and validation report](REPORT.md), [phase checklist](IMPLEMENTATION.md), and [logical external asset inventory](external-assets.json). The image definitions require build/runtime validation on an authorized Docker host and on BIU; they are not validated images yet.
