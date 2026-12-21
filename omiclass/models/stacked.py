@@ -77,7 +77,9 @@ class HonestStackingClassifier(StackingClassifier):
             Z_df = pd.concat([Z_df, X_pass.set_axis(self.passthrough_columns_, axis=1)], axis=1)
         self.meta_feature_columns_ = list(Z_df.columns)
         self.final_estimator_ = clone(self.final_estimator)
-        self.final_estimator_.fit(Z_df, self._label_encoder.transform(y))
+        from omiclass.train.measurements import estimator_fit
+        with estimator_fit('stack_meta'):
+            self.final_estimator_.fit(Z_df, self._label_encoder.transform(y))
         self.stack_method_ = ['predict_proba'] * len(self.estimators_)
         self._n_features_in = X.shape[1]
         self.feature_names_in_ = self._feature_names_in = np.asarray(X.columns, dtype=object)

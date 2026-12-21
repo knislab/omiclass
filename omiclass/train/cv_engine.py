@@ -237,7 +237,9 @@ def _feature_rank_uncached(model_builder, X, y, tuned_params, inner_splits,
             except Exception:
                 return None
 
-        est.fit(Xtr, ytr, **_partition_fit_kwargs(fit_kwargs, tr_idx))
+        from omiclass.train.measurements import estimator_fit
+        with estimator_fit('ranking'):
+            est.fit(Xtr, ytr, **_partition_fit_kwargs(fit_kwargs, tr_idx))
 
         importance_estimator = est
         # Walk through sklearn/imblearn pipelines to the fitted classifier.

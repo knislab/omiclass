@@ -360,11 +360,13 @@ def test_new_prediction_route_does_not_reapply_saved_reference(tmp_path):
     pd.testing.assert_frame_equal(ctx.cache['X_recorrected'], X.T)
 
 
-def test_public_core_pipeline_shares_split_and_ignores_holdout_label_changes(tmp_path, monkeypatch):
+@pytest.mark.parametrize('ram_cache', [False, True])
+def test_public_core_pipeline_shares_split_and_ignores_holdout_label_changes(tmp_path, monkeypatch, ram_cache):
     import api
     import omiclass.de.limma_voom_runner as de_module
     import omiclass.train.trainer as trainer_module
     import omiclass.pipeline.steps.train_eval_step as eval_module
+    monkeypatch.setenv('OMICLASS_MEMORY_CACHE_MB', '16' if ram_cache else '0')
     X, y = data()
     counts = (X.abs() * 100 + 1).round().T
     expression, metadata = tmp_path / 'counts.csv', tmp_path / 'meta.csv'
@@ -409,7 +411,9 @@ def test_public_core_pipeline_shares_split_and_ignores_holdout_label_changes(tmp
     from omiclass.data.processor import DataProcessor
     transformed = DataProcessor(cfg(tmp_path, gene_lengths_path=lengths)).normalize_raw_counts(counts).T
     np.testing.assert_array_equal(models[0].predict_proba(transformed), models[1].predict_proba(transformed))
-    assert len(fits) == 8  # Per run: report, two outer fits, final fit.
+    # Held-out labels never enter fitting keys: with RAM reuse, the second run
+    # repeats reporting only. Without caching, both runs compute all four fits.
+    assert len(fits) == (5 if ram_cache else 8)
     for raw, meta in fits:
         assert set(meta.index) <= set(split['train_index'])
         assert set(meta['sex']) == {0, 1}

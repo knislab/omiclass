@@ -10,6 +10,24 @@ from omiclass.utils.identifiers import validate_delimited_header, validate_frame
 
 
 def load_matrix(path: Union[str, Path], numeric: bool = True) -> pd.DataFrame:
+    from omiclass.utils.memory_cache import memory_cache, file_generation
+    from omiclass.train.measurements import measured, record
+    p = Path(path).resolve()
+    generation = file_generation(p)
+    key = ('input_matrix', str(p), bool(numeric))
+    with measured('input_matrix_lookup'):
+        found, value = memory_cache.get(key, generation)
+    if found:
+        record('input_matrix_reused')
+        return value
+    with measured('input_matrix_read'):
+        value = _read_matrix(path, numeric)
+    if generation is not None and generation == file_generation(p):
+        memory_cache.put(key, value, generation)
+    return value
+
+
+def _read_matrix(path, numeric):
     p = str(path)
     if p.endswith(".parquet"):
         df = pd.read_parquet(p)
@@ -29,21 +47,7 @@ def load_meta_matrix(
     cluster_col: Optional[str] = None,
     return_category_maps: bool = False,
 ) -> pd.DataFrame:
-    p = str(path)
-    cluster_categories = None
-
-    # Load metadata
-    if p.endswith(".parquet"):
-        df = pd.read_parquet(p)
-    elif p.endswith(".csv") or p.endswith(".tsv"):
-        validate_delimited_header(path)
-        sep = "," if p.endswith(".csv") else "\t"
-        df = pd.read_csv(p, sep=sep, index_col=0, low_memory=False)
-    else:
-        raise ValueError(f"Unsupported matrix file: {p}")
-
-    validate_frame_identifiers(df)
-
+    df = load_matrix(path, numeric=False)
     return encode_meta_matrix(df, cluster_col, return_category_maps)
 
 

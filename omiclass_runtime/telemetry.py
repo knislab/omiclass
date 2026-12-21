@@ -58,11 +58,12 @@ class JobLog:
         self.directory = Path(directory)
         self.lock_path = Path(lock_path)
         self.pending = Counter()
+        self.execution = Counter()
         self.seen_diagnostics = set()
         self.last_flush = time.monotonic()
         self.mutex = threading.RLock()
 
-    def _commit(self, filename=None, payload=b'', counts=None, latest=None):
+    def _commit(self, filename=None, payload=b'', counts=None, latest=None, execution=None):
         with self.mutex, self.lock_path.open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             summary_path = self.directory / 'progress_summary.json'
@@ -81,6 +82,12 @@ class JobLog:
                     if label not in summary['saved_work_loaded'] and len(summary['saved_work_loaded']) >= 32:
                         label = 'other'
                     summary['saved_work_loaded'][label] = summary['saved_work_loaded'].get(label, 0) + count
+            # Separate namespaces/tiers from inherited stage labels. Durations
+            # are inclusive wall seconds and must not be added as CPU hours.
+            totals = summary.setdefault('execution', {})
+            for key, count in (execution or {}).items():
+                target = key if key in totals or len(totals) < 256 else 'other'
+                totals[target] = totals.get(target, 0) + count
             if latest:
                 summary['latest_milestone'] = _small(latest)
                 if latest.get('event') in {'exception', 'error', 'candidate_failed', 'job_failed'}:
@@ -113,11 +120,13 @@ class JobLog:
     def flush(self):
         with self.mutex:
             counts = dict(self.pending)
-            if not counts:
+            execution = dict(self.execution)
+            if not counts and not execution:
                 return
             self.pending.clear()
+            self.execution.clear()
             self.last_flush = time.monotonic()
-            self._commit(counts=counts)
+            self._commit(counts=counts, execution=execution)
 
     def emit(self, event, **fields):
         from omiclass.train import execution as ex
@@ -129,6 +138,21 @@ class JobLog:
         stage = str(record.get('stage', ''))[:80]
         label = (str(event)[:80] + (':' + stage if stage else '')).encode('ascii', 'replace').decode()
         with self.mutex:
+            detail = None
+            if event in {'cache_hit', 'cache_miss'}:
+                detail = ':'.join((event, str(fields.get('cache', 'unknown'))[:60],
+                                   str(fields.get('tier', 'disk'))[:12]))
+            elif event == 'execution_measurement':
+                detail = 'operation:' + str(fields.get('operation', 'unknown'))[:80]
+            elif event in {'search_started', 'search_completed', 'estimator_fit_started',
+                           'estimator_fit_completed', 'estimator_fit_failed'}:
+                detail = event + ':' + str(fields.get('kind', 'unknown'))[:40]
+            if detail:
+                if len(self.execution) >= 256 and detail + ':count' not in self.execution:
+                    detail = 'other'
+                self.execution[detail + ':count'] += 1
+                if 'seconds' in fields:
+                    self.execution[detail + ':seconds'] += fields['seconds']
             if label not in self.pending and len(self.pending) >= 128:
                 label = 'other'
             self.pending[label] += 1

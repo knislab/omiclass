@@ -73,8 +73,8 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
                         {'estimator__' + key: value for key, value in self.rank_space.items()},
                         n_iter=self.rank_iterations, scoring=self.scoring, cv=cv, n_jobs=1,
                         random_state=self.seed, refit=False, error_score='raise')
-                    from omiclass.train.execution import fit_search
-                    fit_search(search, X, y, **fit_kwargs)
+                    from omiclass.train.execution import fit_preliminary_search
+                    fit_preliminary_search(search, X, y, **fit_kwargs)
                     rank_estimator.set_params(**{key.removeprefix('estimator__'): value
                                                  for key, value in search.best_params_.items()})
                 ranking = _feature_rank_by_importance(lambda: clone(rank_estimator), current, y, {},
@@ -86,7 +86,9 @@ class PartitionClassifier(ClassifierMixin, BaseEstimator):
                     self.selected_features_ = current.columns.to_numpy()[ranking[:size]].tolist()
         self.estimator_ = clone(self.estimator)
         kwargs = {k.removeprefix('estimator__'): v for k, v in fit_kwargs.items()}
-        self.estimator_.fit(current.loc[:, self.selected_features_], y, **kwargs)
+        from omiclass.train.measurements import estimator_fit
+        with estimator_fit('partition'):
+            self.estimator_.fit(current.loc[:, self.selected_features_], y, **kwargs)
         self.classes_ = self.estimator_.classes_
         return self
 

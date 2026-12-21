@@ -969,6 +969,21 @@ class Trainer:
 
     # ----- entry point -----
     def run(self, X: pd.DataFrame, y: pd.Series) -> TrainSummary:
+        from omiclass.train.data_identity import snapshot
+        from sklearn.base import clone
+        original = self.preprocessor
+        from omiclass.train.preprocessing import TrainingPreprocessor
+        if type(original) is TrainingPreprocessor:
+            X = snapshot(X)
+            self.preprocessor = clone(original)
+            if getattr(original, 'raw_expression', None) is not None:
+                self.preprocessor.raw_expression = snapshot(original.raw_expression, axis=1)
+        try:
+            return self._run_owned(X, y)
+        finally:
+            self.preprocessor = original
+
+    def _run_owned(self, X, y):
         if self.cfg.classification.active:
             from omiclass.train.classification import run_comparison
             result = run_comparison(self, X, y)

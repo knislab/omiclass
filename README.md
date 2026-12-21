@@ -102,6 +102,8 @@ python -m pip install '.[foundation,test]'
 python -m pytest
 ```
 
+For a managed native prefix, use the [complete core/article regression procedure](docs/installation.md#core-and-article-regression-tests), which isolates historical default-configuration fixtures from registered asset paths. The [RAM-cache instructions](docs/installation.md#core-ram-caching) explain its per-process budget and multiprocessing memory costs.
+
 Public tests use synthetic inputs. Encoder calls are mocked unless explicitly documented otherwise; some real sklearn/XGBoost/LightGBM/Torch fits run with small test budgets. Native fSVA needs the explicit `OMICLASS_TEST_SVA_LIB` setting. No tests launch manuscript analyses. See [installation](docs/installation.md) for isolated cache/output settings and [resource/licensing blockers](docs/licensing.md). The candidate remains unpublished until the owner approves licensing, resources, validation results and the publication destination.
 
 **Raw-count compatibility:** new core training honors `raw_count=True` even when DE and batch correction are disabled, using the existing gene-length/TPM/log1p normalization and recording its fitted lengths. Supply verified `gene_lengths_path`. Historical runs that recorded ready-expression mode remain on that scale, including runs whose old raw flag was ignored. Prediction reuses the recorded mode; it does not silently reinterpret an old model as raw-count trained.

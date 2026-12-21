@@ -1,6 +1,6 @@
 """Execution-only caching, checkpoints and telemetry; no fitting decisions.
 
-Caches are opt-in and content addressed. Every fitting key includes the ordered
+Caches are bounded in memory and optionally persistent. Every fitting key includes the ordered
 population, its permitted labels, estimator/configuration, seed and source identity.
 Operational paths and CPU allocations never participate in model selection.
 """
@@ -10,6 +10,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pickle
 from pathlib import Path
 import time
 import traceback
@@ -17,6 +18,7 @@ import threading
 from uuid import uuid4
 
 import joblib
+from omiclass.train.measurements import measured, record
 
 _context = ContextVar('omiclass_progress', default={})
 _inside_parallel = ContextVar('omiclass_inside_parallel', default=None)
@@ -88,7 +90,8 @@ def scientific(value, fit_ids=None):
         # These constructor inputs may contain rows outside the current fit.
         if type(value).__name__ == 'TrainingPreprocessor':
             raw, meta = params.get('raw_expression'), params.get('metadata')
-            params['raw_expression'] = raw.loc[:, fit_ids] if params.get('de') and raw is not None and fit_ids is not None else None
+            from omiclass.train.data_identity import identity
+            params['raw_expression'] = identity(raw, columns=fit_ids) if params.get('de') and raw is not None and fit_ids is not None else None
             params['metadata'] = meta.loc[fit_ids] if (params.get('de') or params.get('reference')) and meta is not None and fit_ids is not None else None
             config = params['cfg'].model_dump(mode='json')
             params['cfg'] = {k: config[k] for k in ('project', 'de', 'de_gene_selection',
@@ -124,7 +127,9 @@ def scientific(value, fit_ids=None):
 
 
 def key_for(*values):
-    return joblib.hash((source_identity(), values), hash_name='sha1')
+    from omiclass.train.data_identity import identities
+    with measured('key_hash'):
+        return joblib.hash((source_identity(), identities(values)), hash_name='sha1')
 
 
 def emit(event, **fields):
@@ -132,8 +137,9 @@ def emit(event, **fields):
     path = os.environ.get('OMICLASS_PROGRESS_FILE')
     if not path:
         return
-    record = dict(time=time.time(), monotonic=time.monotonic(), pid=os.getpid(),
-                  **_context.get(), event=event, **fields)
+    record = dict(time=time.time(), monotonic=time.monotonic(), pid=os.getpid())
+    record.update(_context.get())
+    record.update(event=event, **fields)
     if event != 'heartbeat':
         _last_event = record
     payload = (json.dumps(record, default=str, sort_keys=True) + '\n').encode()
@@ -170,13 +176,15 @@ def scope(**fields):
     token = _context.set(dict(_context.get(), **fields))
     started = time.perf_counter()
     emit('stage_start')
+    succeeded = False
     try:
         yield
+        succeeded = True
     except Exception:
         emit('exception', traceback=traceback.format_exc(), elapsed=time.perf_counter() - started)
         raise
     finally:
-        emit('stage_end', elapsed=time.perf_counter() - started)
+        emit('stage_end', elapsed=time.perf_counter() - started, succeeded=succeeded)
         _context.reset(token)
 
 
@@ -261,18 +269,54 @@ class Store:
     def __init__(self, namespace, checkpoint=False):
         variable = 'OMICLASS_CHECKPOINT_ROOT' if checkpoint else 'OMICLASS_CACHE_ROOT'
         root = os.environ.get(variable)
+        self.namespace = namespace
         self.root = Path(root) / namespace if root else None
 
+    @property
+    def enabled(self):
+        from omiclass.utils.memory_cache import memory_cache
+        return self.root is not None or memory_cache.limit > 0
+
     def compute(self, payload, calculate):
-        if self.root is None:
+        if not self.enabled:
             return calculate()
-        return self.obtain(key_for(payload), calculate)
+        try:
+            key = key_for(payload)
+        except (pickle.PicklingError, TypeError):
+            if self.root is not None:
+                raise  # Preserve explicit persistent-cache error behavior.
+            emit('cache_bypass', cache=self.namespace, reason='unhashable_input')
+            return calculate()
+        return self.obtain(key, calculate)
 
     def obtain(self, key, calculate):
+        # Resolve process-local state here. Read-through adapters serialize this
+        # method by value; capturing the singleton would also capture its RLock.
+        from omiclass.utils.memory_cache import memory_cache, file_generation
         from omiclass_runtime.signals import boundary
         boundary()
+        memory_key = ('execution', str(self.root.resolve()) if self.root else None, self.namespace, key)
+        directory = self.root / key if self.root else None
+        manifest = directory / 'complete.json' if directory else None
+        payload = directory / 'value.joblib' if directory else None
+        generation = (file_generation(manifest), file_generation(payload)) if directory else None
+        # Aliases retain their explicit checksum verification on every use.
+        allow_memory = not os.environ.get('OMICLASS_VERIFIED_CACHE_ALIASES')
+        if allow_memory:
+            with measured('memory_lookup'):
+                found, value = memory_cache.get(memory_key, generation)
+            if found:
+                record('cache_hit:' + self.namespace + ':memory')
+                emit('cache_hit', cache=self.namespace, tier='memory', key=key)
+                return cap_cached_resources(value)
         if self.root is None:
-            return calculate()
+            emit('cache_miss', cache=self.namespace, tier='memory', key=key)
+            record('cache_miss:' + self.namespace)
+            with measured('calculate:' + self.namespace):
+                value = calculate()
+            memory_cache.put(memory_key, value)
+            boundary()
+            return value
         # Optional exact, checksum-pinned aliases. No source guard is weakened
         # and legacy directories/locks are never opened for writing.
         alias = verified_alias(self.root.name, key)
@@ -282,26 +326,40 @@ class Store:
         directory = self.root / key
         directory.mkdir(parents=True, exist_ok=True)
         with (directory / 'lock').open('a+b') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            with measured('cache_lock_wait'):
+                fcntl.flock(lock, fcntl.LOCK_EX)
             manifest, payload = directory / 'complete.json', directory / 'value.joblib'
             if manifest.is_file():
                 metadata = json.loads(manifest.read_text())
+                before = (file_generation(manifest), file_generation(payload))
                 if not payload.is_file() or digest(payload) != metadata['sha256']:
                     raise ValueError('Execution cache checksum mismatch: ' + str(directory))
-                emit('cache_hit', cache=str(self.root.name), key=key)
-                return cap_cached_resources(joblib.load(payload))
-            emit('cache_miss', cache=str(self.root.name), key=key)
-            value = calculate()  # A failure never publishes a completed entry.
+                with measured('payload_load'):
+                    value = joblib.load(payload)
+                if before != (file_generation(manifest), file_generation(payload)):
+                    raise ValueError('Execution cache changed while reading: ' + str(directory))
+                if allow_memory:
+                    memory_cache.put(memory_key, value, before)
+                record('cache_hit:' + self.namespace + ':disk')
+                emit('cache_hit', cache=self.namespace, tier='disk', key=key)
+                return cap_cached_resources(value)
+            emit('cache_miss', cache=self.namespace, tier='disk', key=key)
+            record('cache_miss:' + self.namespace)
+            with measured('calculate:' + self.namespace):
+                value = calculate()  # A failure never publishes a completed entry.
             temporary = directory / ('value.' + uuid4().hex + '.tmp')
             try:
                 from omiclass.utils.artifacts import durable_dump
-                durable_dump(value, temporary)
+                with measured('payload_write'):
+                    durable_dump(value, temporary)
                 checksum = digest(temporary)
                 os.replace(temporary, payload)
                 atomic_json(manifest, dict(sha256=checksum, source=source_identity()))
             finally:
                 if temporary.exists():
                     temporary.unlink()
+            if allow_memory:
+                memory_cache.put(memory_key, value, (file_generation(manifest), file_generation(payload)))
             boundary()
             return value
 
@@ -333,9 +391,10 @@ def verified_alias(namespace, key):
 
 def digest(path):
     h = hashlib.sha256()
-    with Path(path).open('rb') as stream:
-        for block in iter(lambda: stream.read(8 * 1024 * 1024), b''):
-            h.update(block)
+    with measured('file_checksum'):
+        with Path(path).open('rb') as stream:
+            for block in iter(lambda: stream.read(8 * 1024 * 1024), b''):
+                h.update(block)
     return h.hexdigest()
 
 
@@ -353,7 +412,12 @@ def atomic_json(path, value):
 def fit_transform_state(estimator, X, y, namespace, calculate):
     """Reuse an identical transformer fit, retaining only learned attributes."""
     store = Store(namespace)
-    if store.root is None:
+    if not store.enabled:
+        return calculate(X, y)
+    # Do not suppress state transitions of a global or mutable RNG.
+    from numbers import Integral
+    if any(not isinstance(v, Integral) for k, v in estimator.get_params(deep=True).items()
+           if k.split('__')[-1] in {'random_state', 'random_seed'}):
         return calculate(X, y)
     def fit():
         calculate(X, y)
@@ -365,7 +429,28 @@ def fit_transform_state(estimator, X, y, namespace, calculate):
 
 
 def fit_search(search, X, y, **kwargs):
+    return _fit_search(search, X, y, kwargs)
+
+
+def fit_preliminary_search(search, X, y, **kwargs):
+    """Reuse only the proven ranking-search equivalence, never a main search."""
+    from omiclass.train.search_identity import preliminary_identity
+    canonical = preliminary_identity(search)
+    return _fit_search(search, X, y, kwargs, canonical=canonical, kind='preliminary')
+
+
+def _fit_search(search, X, y, kwargs, canonical=None, kind='main'):
     """Resume completed searches without changing adaptive proposal ordering."""
+    from omiclass.train.data_identity import snapshot
+    from omiclass.train.scoped import PartitionClassifier
+    from omiclass.train.preprocessing import TrainingPreprocessor
+    record('search_requests:' + kind)
+    # Only this internal estimator guarantees a private mutable preprocessing
+    # copy before fitting. Arbitrary public estimators keep ordinary input data.
+    if (Store('searches', checkpoint=True).enabled and type(search.estimator) is PartitionClassifier
+            and type(search.estimator.preprocessor) is TrainingPreprocessor
+            and isinstance(search.scoring, str)):
+        X = snapshot(X)
     splits = search.cv if isinstance(search.cv, list) else list(search.cv.split(X, y))
     capacity = jobs(search.n_jobs or 1)
     budget = min(capacity, len(splits))
@@ -373,7 +458,12 @@ def fit_search(search, X, y, **kwargs):
     if budget > 1 or inside_parallel():
         search.estimator = allocate_estimator(search.estimator, max(1, capacity // budget))
     def calculate():
+        record('search_started')
+        emit('search_started', kind=kind,
+             iterations=search.n_iter, folds=len(splits))
         iteration = [0]
+        total_iterations = [0]
+        optimizer_rng = [None]
         progress_path = None
         if os.environ.get('OMICLASS_PROGRESS_FILE') and 'progress_context' in search.estimator.get_params(deep=False):
             root = Path(os.environ.get('OMICLASS_SCRATCH_ROOT', str(Path(os.environ['OMICLASS_PROGRESS_FILE']).parent)))
@@ -382,6 +472,14 @@ def fit_search(search, X, y, **kwargs):
             search.estimator.set_params(progress_context=dict(context=current_context(), path=str(progress_path),
                 folds=[X.index[tr].tolist() for tr, _ in splits]))
         def callback(result):
+            completed = len(result.x_iters) - iteration[0]
+            rng = getattr(result, 'random_state', None)
+            if optimizer_rng[0] is not rng or completed <= 0:
+                completed = len(result.x_iters)
+            optimizer_rng[0] = rng
+            total_iterations[0] += completed
+            record('bayesian_trials_completed', count=completed)
+            record('bayesian_fold_evaluations_completed', count=completed * len(splits))
             iteration[0] = len(result.x_iters)
             emit('bayesian_iteration', iteration=iteration[0], total=getattr(search, 'n_iter', None),
                  objective=result.func_vals[-1], parameters=result.x_iters[-1])
@@ -398,13 +496,26 @@ def fit_search(search, X, y, **kwargs):
         state['search_provenance_'] = dict(random_state=search.random_state,
             search_spaces=search.search_spaces, scoring=search.scoring, n_iter=search.n_iter,
             splits=splits, training_ids=X.index.tolist(), source=source_identity())
+        record('search_completed')
+        emit('search_completed', kind=kind,
+             trials=total_iterations[0], fold_evaluations=len(splits) * len(state['cv_results_']['params']))
         return state
-    payload = (scientific(search.estimator, X.index), X, y, search.search_spaces,
+    estimator_identity = scientific(canonical if canonical is not None else search.estimator, X.index)
+    if canonical is not None:
+        estimator_identity = ('preliminary-overwritten-leaves-v1', estimator_identity)
+    payload = (estimator_identity, X, y, search.search_spaces,
                search.n_iter, search.scoring, splits, kwargs, search.random_state,
                {k: v for k, v in search.get_params(deep=False).items()
                 if k not in {'estimator', 'cv', 'n_jobs', 'search_spaces', 'scoring', 'random_state'}})
-    with scope(stage='bayesian_search', iterations=search.n_iter, inner_folds=len(payload[6])):
-        state = Store('searches', checkpoint=True).compute(payload, calculate)
+    from numbers import Integral
+    from omiclass.train.cv_engine import _seeded_ranking
+    reusable = (isinstance(search.random_state, Integral) and _seeded_ranking(search.estimator)
+                and search.refit is False and (search.scoring is None or isinstance(search.scoring, str))
+                and not (type(search.estimator) is PartitionClassifier
+                         and search.estimator.preprocessor is not None
+                         and type(search.estimator.preprocessor) is not TrainingPreprocessor))
+    with scope(stage='bayesian_search', iterations=search.n_iter, inner_folds=len(splits)):
+        state = Store('searches', checkpoint=True).compute(payload, calculate) if reusable else calculate()
     for name, value in state.items():
         setattr(search, '_optim_results' if name == 'optimizer_results_' else name, value)
     return search
@@ -421,5 +532,14 @@ def fit_grid(search, X, y, **kwargs):
     if budget > 1 or inside_parallel():
         search.estimator = allocate_estimator(search.estimator, max(1, capacity // budget))
     from joblib import parallel_config
-    with parallel_config(backend='loky', inner_max_num_threads=1):
-        return search.fit(X, y, **kwargs)
+    record('grid_search_started')
+    emit('search_started', kind='grid', folds=count)
+    with measured('grid_search'), parallel_config(backend='loky', inner_max_num_threads=1):
+        result = search.fit(X, y, **kwargs)
+    evaluations = count * len(search.cv_results_['params']) if hasattr(search, 'cv_results_') else None
+    if evaluations is not None:
+        record('grid_fold_evaluations_completed', count=evaluations)
+    record('grid_search_completed')
+    emit('search_completed', kind='grid', fold_evaluations=evaluations,
+         refit=bool(getattr(search, 'refit', False)))
+    return result

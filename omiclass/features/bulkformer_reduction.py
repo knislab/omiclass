@@ -43,8 +43,9 @@ def _frame(X: Any, expected=None) -> pd.DataFrame:
         raise ValueError("Embedding columns must be unique.")
     if expected is not None:
         expected = list(expected)
+        expected_set = set(expected)
         missing = [c for c in expected if c not in result.columns]
-        extra = [c for c in result.columns if c not in set(expected)]
+        extra = [c for c in result.columns if c not in expected_set]
         if missing or extra:
             raise ValueError(
                 f"Embedding schema mismatch; missing={missing[:5]}, extra={extra[:5]}."

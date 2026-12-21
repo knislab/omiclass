@@ -57,6 +57,50 @@ or asset check leaves an `installing` status instead of a stale success marker.
 installation attempt. They cannot point at an installed environment and never
 use another environment's packages as runtime dependencies.
 
+## Updating an existing managed installation
+
+Run from the reviewed checkout after all processes using the prefix have ended:
+
+```bash
+bash install.sh --prefix "$HOME/omiclass-env" --resume --refresh-framework
+```
+
+This rebuilds Omiclass and refreshes its source manifest/startup configuration.
+Completed Conda and pip dependency stages are retained; the dependency environment
+is not reinstalled. Previously registered model paths are retained when `--models`
+is omitted. Resume requires an installer-owned prefix and matching dependency
+specifications. A checkout with changed dependency specifications needs the
+installer's normal compatibility checks and may require a new prefix. Refreshing
+does not transfer assets, launch work or re-key previous scientific checkpoints.
+
+## Core RAM caching
+
+The API and CLI enable a process-local RAM cache without requiring persistent
+cache directories. `OMICLASS_MEMORY_CACHE_MB` is an integer number of MiB, defaults
+to `128`, and can be set to `0` to disable RAM caching. Existing persistent cache
+and checkpoint settings remain separate. No new dependencies or installation
+commands are needed for these optimizations.
+
+The budget applies **per live Python process**, including idle joblib workers and
+parents that have populated caches. With a limit of B MiB and P such processes,
+the aggregate charged cache limit is P × B MiB. For example, four workers plus one
+parent permit 640 MiB at the default; 72 workers plus one parent permit 9.125 GiB.
+Lower the per-process budget when many processes share a small machine:
+
+```bash
+export OMICLASS_MEMORY_CACHE_MB=32
+```
+
+Admission accounts for Python/container and array memory, keys, generations and
+serialized size. Values that cannot be safely copied or fit the budget bypass
+admission. In particular, mutable pandas object cells and unsupported extension
+arrays do not enter the RAM cache. Correct ordinary computation remains available.
+The cache budget is not a hard process or node RSS limit: input snapshots,
+estimator fits, caller-owned returned copies, serialization/admission transients,
+native-library allocations and Python allocator retention need additional RAM.
+There is no shared global cache or automatic division of the budget across nodes.
+See [Phase 1 execution details](migration/phase1-core-optimization.md).
+
 ## Dependencies and exact replay
 
 Published artifact locks are used by default; `--resolve` is a maintainer option
@@ -179,6 +223,48 @@ tested count/TPM routes do not require that excluded list.
 
 Choose NEW output directories. These commands generate synthetic inputs and
 small validation fits; they never launch full benchmarks or alter saved runs.
+
+### Core and article regression tests
+
+Run the suites in separate Python processes from the checkout. Historical
+configuration-default tests intentionally use unmanaged defaults. A managed
+prefix otherwise supplies absolute model paths, making those historical fixture
+comparisons fail before training. The absent `OMICLASS_NATIVE_CONFIG` path below
+changes defaults **only for each test command**; it does not edit the prefix's
+configuration. Managed settings are tested separately by explicit fixtures in
+`tests/test_native_installation.py`.
+
+```bash
+omiclass_test_prefix="$HOME/omiclass-env"
+omiclass_test_tmp=$(mktemp -d /tmp/omiclass-tests.XXXXXXXX)
+omiclass_test_suite() {
+  env -u PYTHONPATH -u LD_LIBRARY_PATH -u LD_PRELOAD -u R_LIBS \
+    PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    MPLCONFIGDIR="$omiclass_test_tmp/matplotlib" \
+    XDG_CACHE_HOME="$omiclass_test_tmp/cache" TMPDIR="$omiclass_test_tmp" \
+    R_HOME="$omiclass_test_prefix/lib/R" \
+    R_LIBS_USER="$omiclass_test_prefix/lib/R/library" \
+    R_LIBS_SITE="$omiclass_test_prefix/lib/R/library" \
+    R_ENVIRON_USER=/dev/null R_PROFILE_USER=/dev/null \
+    OMICLASS_TEST_SVA_LIB="$omiclass_test_prefix/lib/R/library" \
+    OMICLASS_TEST_RSCRIPT="$omiclass_test_prefix/bin/Rscript" \
+    OMICLASS_NATIVE_CONFIG="$omiclass_test_tmp/unmanaged-settings-not-present.json" \
+    "$omiclass_test_prefix/bin/python" -B -m pytest -q \
+      --import-mode=importlib -p no:cacheprovider \
+      --basetemp "$omiclass_test_tmp/$2" \
+      --junitxml "$omiclass_test_tmp/$2.xml" "$1"
+}
+omiclass_test_suite tests core &&
+omiclass_test_suite full_runs/tests article
+```
+
+Keep the JUnit files and logs outside Git. A sandbox may prohibit the local Unix
+socket required by the optional forkserver cache regression; fork/spawn still run,
+and the forkserver case can be run on an ordinary local shell. These are CPU,
+synthetic and mocked-launcher regressions, not pretrained GPU extraction or
+production benchmark runs. The complete native procedure and its CPU/GPU evidence
+remain separate below.
 
 ```bash
 python3 tools/validate_native.py --python "$HOME/omiclass-env/bin/python" \

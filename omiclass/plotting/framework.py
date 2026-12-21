@@ -1214,7 +1214,8 @@ class PlottingFramework:
             if representation is not None:
                 expected = list(representation.feature_names_in_)
                 missing = [feature for feature in expected if feature not in X.columns]
-                extra = [feature for feature in X.columns if feature not in set(expected)]
+                expected_set = set(expected)
+                extra = [feature for feature in X.columns if feature not in expected_set]
                 strict_extra = getattr(representation, "strategy", "full") != "full"
                 if missing or (extra and strict_extra):
                     raise ValueError(

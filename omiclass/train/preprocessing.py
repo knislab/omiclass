@@ -82,15 +82,15 @@ class TrainingPreprocessor(BaseEstimator, TransformerMixin):
         return values
 
     def fit(self, X, y=None):
-        from omiclass.train.execution import Store, key_for, scientific, scope
+        from omiclass.train.execution import Store, scientific, scope
         def calculate():
             self._fit_uncached(X, y)
             return {k: v for k, v in vars(self).items() if k.endswith('_')}
         store = Store('preprocessing')
-        if store.root is None:
+        if not store.enabled:
             return self._fit_uncached(X, y)
         with scope(stage='preprocessing', samples=len(X), de=bool(self.de)):
-            state = store.obtain(key_for(scientific(self, X.index), X, y), calculate)
+            state = store.compute((scientific(self, X.index), X, y), calculate)
         self.__dict__.update(state)
         return self
 
