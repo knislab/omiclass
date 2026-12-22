@@ -17,6 +17,7 @@ import subprocess
 import types
 from pathlib import Path
 
+from .config import source_root as configured_source_root
 from .io import atomic, identity, read, sha256
 
 FORMAT='omiclass-recovery-v1'
@@ -202,7 +203,7 @@ def prepare(archive, destination, *, bindings=None, approved_changes=(),
     if any(destination==p.resolve() or p.resolve() in destination.parents for p in read_roots):
         raise ValueError('Recovery provenance must be outside the preserved archive')
     old=Path(source_root) if source_root is not None else archive/'project/omiclass'
-    current=Path(__file__).resolve().parents[1]
+    current=configured_source_root()
     historical=GitSource(**historical_git) if historical_git else old
     before=source_inventory(historical);after=source_inventory(current)
     locks=('conda-explicit.txt','pip-requirements.txt','manifest.json')
@@ -303,7 +304,7 @@ def session():
         historical=GitSource(**doc['historical_git']) if doc.get('historical_git') else doc['source_root']
         if source_inventory(historical)!=doc['original_source']:
             raise ValueError('Preserved implementation differs')
-        if source_inventory(Path(__file__).resolve().parents[1])!=doc['current_source']:
+        if source_inventory(configured_source_root())!=doc['current_source']:
             raise ValueError('Reviewed implementation changed')
         if sha256(doc['index']['path'])!=doc['index']['sha256']:
             raise ValueError('Recovery index differs')

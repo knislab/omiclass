@@ -2,7 +2,9 @@
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 
 import joblib
 import pytest
@@ -123,3 +125,51 @@ def test_exact_legacy_cache_hit_uses_git_not_the_updated_tree(tmp_path,monkeypat
     monkeypatch.setenv('OMICLASS_CACHE_ROOT',str(tmp_path/'new-cache'))
     assert Store('example').compute(value,lambda:pytest.fail('verified old value must not be refitted'))=={'score':.75}
     assert not list((tmp_path/'new-cache').rglob('value.joblib'))
+
+
+@pytest.mark.parametrize('git_source',[False,True])
+def test_installed_package_recovery_uses_configured_checkout(case,historical,tmp_path,git_source):
+    if git_source:case=git_case(case,historical)
+    installed=tmp_path/'site-packages'
+    shutil.copytree(REPO/'omiclass_runtime',installed/'omiclass_runtime',
+                    ignore=shutil.ignore_patterns('__pycache__'))
+    request=tmp_path/'request.json'
+    atomic(request,dict(graph=case['target'],source_graph=str(case['original']),
+        source_project=str(case['project']),destination=str(case['destination']),
+        approved_changes=sorted(case['approved']),source_commit=OLD if git_source else None))
+    # Isolated interpreter: import the actual runtime package from site-packages,
+    # which deliberately has no repository-level dependency locks.
+    script=r'''
+import json,os,sys
+from pathlib import Path
+sys.path[:0]=sys.argv[1:3]
+from omiclass_runtime import recovery
+from omiclass_runtime.config import activate
+from omiclass_runtime.io import atomic,read,sha256
+from omiclass_runtime.stage_adoption import prepare,preview
+assert Path(recovery.__file__).parent==Path(sys.argv[1])/'omiclass_runtime'
+assert not (Path(sys.argv[1])/'installation/locks').exists()
+request=read(sys.argv[3])
+report=prepare(**request,execute=True)
+assert report['valid'],report['errors']
+graph=read(report['manifest'])
+assert preview(graph)['remaining_stages']==0
+with activate(graph['config']):
+    cache=recovery.session()
+    assert cache['current_source']==recovery.source_inventory(graph['config']['source_root'])
+    # Reopen from disk with a mismatching reviewed-source checksum: integrity
+    # validation must still reject it in installed-package execution.
+    path=Path(os.environ['OMICLASS_RECOVERY_MANIFEST'])
+    document=read(path)
+    document['current_source']['installation/locks/linux-64/manifest.json']='0'*64
+    atomic(path,document)
+    os.environ['OMICLASS_RECOVERY_SHA256']=sha256(path)
+    try:recovery.session()
+    except ValueError as error:assert 'Reviewed implementation changed' in str(error)
+    else:raise AssertionError('Changed reviewed source was silently accepted')
+print('installed-package recovery verified')
+'''
+    result=subprocess.run([sys.executable,'-I','-B','-c',script,str(installed),str(REPO),str(request)],
+                          capture_output=True,text=True,timeout=60)
+    assert result.returncode==0,result.stdout+result.stderr
+    assert 'installed-package recovery verified' in result.stdout
