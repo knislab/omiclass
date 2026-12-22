@@ -141,6 +141,22 @@ verified original files are created in its new managed input view. This needs
 shared storage visible from every CPU/GPU node. Do not clean up the original
 run or its dependencies after adoption.
 
+Prepared aliases retain the logical source filenames (`expression.csv`,
+`bert_tpm.csv`, metadata and split files), even when their verified targets are
+canonical artifacts named `matrix.csv`. Missing aliases in an older partial
+new-run view are added under its lock; existing aliases are never replaced.
+Normalization, extraction and comparison consumers continue reading historical
+products and receipts directly. Only new aliases, dependency pointers and new
+scientific outputs are written; historical payloads remain read-only.
+
+The dependency-resolution fix does not change recovery metadata formats or
+artifact eligibility. Existing results, inputs, embeddings and lower-level
+checkpoints remain reusable. A saved plan/certificate pins implementation bytes,
+however: after refreshing the fixed framework, generate a new target plan and
+run `recovery-prepare` into a new destination against the same original graph.
+Do not edit or bypass fingerprints in an older certificate. Recheck the 560/145
+frontier before resubmission; regeneration performs verification, not retraining.
+
 `recovery-preview --verify` forces a fresh hash of every certified dependency.
 Ordinary previews check file generations and rehash changed versions. Every
 submission entry point performs fresh checks before contacting the scheduler;
@@ -363,9 +379,9 @@ plan identity; never edit a pinned certificate to bypass validation.
 
 ## Phase 4 publication and storage timing
 
-Use a separate checkout under `~/omiclass_cll_phase4/omiclass`, pinned to the
-reviewed release commit. Keep the original `omiclass_project/omiclass` at its
-producer revision. Reuse the existing native prefix and all inputs/model assets;
+Use the single updated checkout at `~/omiclass_project/omiclass` and
+`--source-commit 59e5612` for historical source verification. Keep new writable
+roots under `~/omiclass_cll_phase4`. Reuse the existing native prefix and all inputs/model assets;
 `--resume --refresh-framework --from-lock` refreshes framework code without a
 Conda solve or dependency reinstall, including with Conda 4.14.
 

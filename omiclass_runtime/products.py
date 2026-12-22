@@ -22,7 +22,7 @@ from .io import atomic, identity, lock, read, sha256
 def implementation():
     source=source_root()
     paths=sorted((source/'omiclass').rglob('*.py'))+sorted((source/'omiclass').rglob('*.R'))
-    paths += [Path(__file__),source/'full_runs/tools/bulkrnabert_attention.py',
+    paths += [source/'omiclass_runtime/products.py',source/'full_runs/tools/bulkrnabert_attention.py',
               source/'full_runs/tools/bulkrnabert_cuda_python.py']
     return identity({str(p.relative_to(source)):sha256(p) for p in paths if p.is_file()})
 

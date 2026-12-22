@@ -640,7 +640,7 @@ def verified_path(value, expected):
     return str(path)
 
 
-def prepared(plan, *, materialize=False):
+def _preparation(plan):
     doc=session()
     if not doc:return None
     for key,e in doc['_data']['adopted'].items():
@@ -648,33 +648,50 @@ def prepared(plan, *, materialize=False):
         node=doc['_data']['target_nodes'][key]
         if node['seed']!=plan['seed']:continue
         if node.get('seed_root')!=str(plan['seed_root']):continue
-        verify=resolver();context=copy.deepcopy(e['context'])
-        context['prepared_hashes']={verified_path(p,h):h for p,h in context['prepared_hashes'].items()}
-        if materialize:
-            from .config import owned
-            from .io import lock
-            from uuid import uuid4
-            shared=owned(plan['shared'])
-            with lock(shared.parent/'.adopted-inputs.lock'):
-                expected={Path(p).name:p for p in context['prepared_hashes']}
-                expected['context.json']=str(verify.resolve(e['result']['context']))
-                if not shared.exists():
-                    pending=shared.with_name('.adopted-'+uuid4().hex);pending.mkdir(parents=True)
-                    for name,path in expected.items():(pending/name).symlink_to(path)
-                    os.replace(pending,shared)
-                for name,path in expected.items():
-                    if (shared/name).resolve()!=Path(path).resolve():
-                        raise ValueError('Adopted preparation alias changed: '+name)
-        return context
+        return e
     return None
 
 
+def _prepared_bindings(plan,entry):
+    # Preserve logical names before resolving source symlinks: expression.csv
+    # and bert_tpm.csv can both point at distinct artifacts named matrix.csv.
+    return {str(Path(plan['shared'])/Path(p).name):verified_path(p,h)
+            for p,h in entry['context']['prepared_hashes'].items()}
+
+
+def prepared(plan, *, materialize=False):
+    entry=_preparation(plan)
+    if entry is None:return None
+    context=copy.deepcopy(entry['context']);bindings=_prepared_bindings(plan,entry)
+    context['prepared_hashes']={bindings[str(Path(plan['shared'])/Path(p).name)]:h
+                                for p,h in context['prepared_hashes'].items()}
+    if materialize:
+        from .config import owned
+        from .io import lock
+        from uuid import uuid4
+        shared=owned(plan['shared'])
+        with lock(shared.parent/'.adopted-inputs.lock'):
+            expected={Path(p).name:value for p,value in bindings.items()}
+            expected['context.json']=str(resolver().resolve(entry['result']['context']))
+            if not shared.exists():
+                pending=shared.with_name('.adopted-'+uuid4().hex);pending.mkdir(parents=True)
+                for name,path in expected.items():(pending/name).symlink_to(path)
+                os.replace(pending,shared)
+            for name,path in expected.items():
+                alias=shared/name
+                # A failed older worker may have created only matrix.csv.
+                # Add missing logical aliases in the NEW root; never replace one.
+                if not alias.exists() and not alias.is_symlink():alias.symlink_to(path)
+                if alias.resolve()!=Path(path).resolve():
+                    raise ValueError('Adopted preparation alias changed: '+name)
+    return context
+
+
 def rebind_job(plan, job):
-    context=prepared(plan)
-    if context is None:return job
+    entry=_preparation(plan)
+    if entry is None:return job
     from full_runs._shared.catalogue import remap
-    mapping={str(Path(plan['shared'])/Path(p).name):p for p in context['prepared_hashes']}
-    return remap(job,mapping)
+    return remap(job,_prepared_bindings(plan,entry))
 
 
 def classification(plan, job):
