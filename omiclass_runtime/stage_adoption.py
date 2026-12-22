@@ -264,7 +264,8 @@ def _classify(verifier, result, node, context, expected_job, source_config):
                 original_output=str(output), output=str(verifier.resolve(output)), models=models)
 
 
-def inspect(graph, source_graph, source_project, *, bindings=None, approved_changes=(), progress=None):
+def inspect(graph, source_graph, source_project, *, bindings=None, approved_changes=(), progress=None,
+            source_commit=None):
     """Full offline verification. No writes, training, model loads or scheduler."""
     from .provenance import source_inventory
     from .stages import node_directory
@@ -298,19 +299,28 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
             raise ValueError('Recovery target overlaps original read-only storage: '+name)
     old_source = verifier.resolve(old['config']['source_root'])
     before = old.get('source_manifest', {})
+    historical=None
+    if source_commit:
+        from .recovery import GitSource
+        if not before:raise ValueError('Git recovery requires recorded historical source checksums')
+        historical=GitSource(graph['config']['source_root'],source_commit)
+        historical.verify(before)
     after = source_inventory(graph['config']['source_root']) if before else {}
     changes = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
     if changes - set(approved_changes):
         raise ValueError('Unreviewed stage-recovery source changes: ' + ', '.join(sorted(changes-set(approved_changes))))
-    for name, digest in before.items():
-        verifier.pin(old_source / name, digest)
+    if historical is None:
+        for name, digest in before.items():verifier.pin(old_source / name, digest)
     for name in ('registry.json', 'profiles.json', 'assets.json'):
         key = 'full_runs/config/' + name
         if before and before.get(key) != after.get(key):
             raise ValueError('Scientific catalogue changed: ' + name)
     for name in ('conda-explicit.txt', 'pip-requirements.txt', 'manifest.json'):
         relative = Path('installation/locks/linux-64') / name
-        if (old_source / relative).is_file():
+        if historical is not None:
+            if __import__('hashlib').sha256(historical.read(relative.as_posix())).hexdigest()!=sha256(Path(graph['config']['source_root'])/relative):
+                raise ValueError('Recovery requires unchanged historical dependency locks')
+        elif (old_source / relative).is_file():
             verifier.pin(old_source / relative, sha256(Path(graph['config']['source_root']) / relative))
     verifier.pin(source_path)
     expected_states=_preserved_states(source_project,verifier)
@@ -333,7 +343,7 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
             marker=next(verifier.resolve(old['config']['roots'][kind]).rglob('complete.json'),None)
             if marker is not None:
                 metadata=verifier.json(marker)
-                if metadata.get('source')!=legacy_functions(old_source)['source_identity']():
+                if metadata.get('source')!=legacy_functions(historical or old_source)['source_identity']():
                     raise ValueError('Historical computation/library identity is incompatible')
                 break
         for number,node in enumerate(graph['nodes']):
@@ -447,15 +457,20 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
         interrupted_priority=sum(e['status']=='interrupted' for e in unfinished.values()),
         fresh_retry_stages=sum((e.get('history') or {}).get('status')=='failed' for e in unfinished.values()),
         verified_files=len(verifier.files),hashed_bytes=verifier.hashed_bytes,errors=errors)
-    return report, dict(adopted=adopted,unfinished=unfinished,files=verifier.files,roots=roots,
-                        bindings=bindings or {},source_graph=str(source_path),source_project=str(Path(source_project).resolve()))
+    payload=dict(adopted=adopted,unfinished=unfinished,files=verifier.files,roots=roots,
+                 bindings=bindings or {},source_graph=str(source_path),source_project=str(Path(source_project).resolve()))
+    if historical is not None:
+        payload['historical_git']=dict(source=historical.descriptor(),checksums=before)
+        report['historical_source']=dict(historical.descriptor(),verified_files=len(before),mode='git-objects')
+    return report,payload
 
 
 def prepare(graph, source_graph, source_project, destination, *, execute=False,
-            bindings=None, approved_changes=(), expected_completed=None, expected_total=None,progress=None):
+            bindings=None, approved_changes=(), expected_completed=None, expected_total=None,progress=None,
+            source_commit=None):
     """Audit first; atomically publish only a completely valid adoption set."""
     report, payload = inspect(graph,source_graph,source_project,bindings=bindings,
-                              approved_changes=approved_changes,progress=progress)
+                              approved_changes=approved_changes,progress=progress,source_commit=source_commit)
     for field,expected in [('total_stages',expected_total),('verified_historical_completions',expected_completed)]:
         if expected is not None and report[field]!=expected:
             report['valid']=False
@@ -485,7 +500,8 @@ def prepare(graph, source_graph, source_project, destination, *, execute=False,
         legacy=prepare_cache(source_project.parent,destination/'cache',bindings=cache_bindings,
             approved_changes=approved_changes,source_root=verify.resolve(original['config']['source_root']),
             run_root=verify.resolve(Path(original['config']['roots']['intermediates']).parent),
-            graph_path=source_graph,read_only_root=protected,source_roots=payload['roots'])
+            graph_path=source_graph,read_only_root=protected,source_roots=payload['roots'],
+            historical_git=(payload.get('historical_git') or {}).get('source'))
     legacy['operational_interpreters']={str(Path(graph['config'].get('bert_python') or __import__('sys').executable).absolute()):
                                       original['config'].get('bert_python') or original['config']['commands']['python']}
     atomic(destination/'cache/recovery.json',legacy)
@@ -521,7 +537,11 @@ def session(graph=None):
     if key not in _sessions:
         doc=read(path)
         if doc.get('format')!=FORMAT:raise ValueError('Unsupported stage adoption version')
-        doc['_data']=read(doc['index']['path']);_sessions.clear();_sessions[key]=doc
+        if cached_checksum(doc['index']['path'])!=doc['index']['sha256']:
+            raise ValueError('Stage adoption index checksum differs')
+        doc['_data']=read(doc['index']['path'])
+        _verify_historical_git(doc)
+        _sessions.clear();_sessions[key]=doc
     doc=_sessions[key]
     if cached_checksum(doc['index']['path'])!=doc['index']['sha256']:raise ValueError('Stage adoption index checksum differs')
     if cached_checksum(doc['models']['path'])!=doc['models']['sha256']:raise ValueError('Adopted model inventory checksum differs')
@@ -541,6 +561,7 @@ def session(graph=None):
 def guard(graph, *, fresh=False, inputs_only=False):
     doc=session(graph)
     if doc is None:return
+    if fresh:_verify_historical_git(doc)
     from omiclass.utils.artifacts import cached_checksum
     paths=doc['_data']['files']
     if inputs_only:
@@ -556,6 +577,13 @@ def guard(graph, *, fresh=False, inputs_only=False):
             if generation(row['path'])!=before:
                 raise ValueError('Adopted dependency changed while verifying: '+row['path'])
             if digest!=row['sha256']:raise ValueError('Adopted dependency changed: '+row['path'])
+
+
+def _verify_historical_git(doc):
+    proof=doc['_data'].get('historical_git')
+    if proof:
+        from .recovery import GitSource
+        GitSource(**proof['source']).verify(proof['checksums'])
 
 
 def _verify_aliases(doc, row):

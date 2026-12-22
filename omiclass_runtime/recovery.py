@@ -7,10 +7,14 @@ Only a new-root provenance record is written. No old locks are acquired.
 """
 import ast
 import copy
+import hashlib
 import importlib.metadata
+import io
 import json
 import os
 import re
+import subprocess
+import types
 from pathlib import Path
 
 from .io import atomic, identity, read, sha256
@@ -19,7 +23,94 @@ FORMAT='omiclass-recovery-v1'
 _loaded={}
 
 
+class GitSource:
+    """Read immutable historical blobs without checkout, extraction or fetching."""
+    def __init__(self, repository, commit, tree=None):
+        self.root=Path(repository).resolve()
+        if not re.fullmatch(r'[0-9a-fA-F]{7,64}',commit):
+            raise ValueError('Historical source requires a Git commit hash')
+        self.commit=self._git('rev-parse','--verify',commit+'^{commit}').decode().strip()
+        self.tree=self._git('rev-parse','--verify',self.commit+'^{tree}').decode().strip()
+        if tree is not None and self.tree!=tree:raise ValueError('Historical Git tree differs')
+        self.entries={};self.contents={}
+        for row in self._git('ls-tree','-r','-z','--full-tree',self.commit).split(b'\0'):
+            if row:
+                header,name=row.split(b'\t',1)
+                self.entries[os.fsdecode(name)]=header.decode().split()
+        names=[p for p in self.entries if
+               (p.startswith(('omiclass/','omiclass_runtime/','full_runs/')) and p.endswith(('.py','.R')))
+               or p=='api.py' or p.startswith(('full_runs/config/','installation/locks/linux-64/'))]
+        self._load(names)
+
+    def _git(self,*args,input=None):
+        env=dict(os.environ,GIT_OPTIONAL_LOCKS='0',GIT_NO_REPLACE_OBJECTS='1',GIT_NO_LAZY_FETCH='1')
+        result=subprocess.run(['git','--no-replace-objects','-C',str(self.root),*args],
+                              input=input,capture_output=True,env=env,timeout=60)
+        if result.returncode:
+            raise ValueError('Historical Git objects unavailable: '+result.stderr.decode(errors='replace').strip())
+        return result.stdout
+
+    def _load(self,names):
+        for name in names:
+            if name not in self.entries:raise ValueError('Historical Git source missing: '+name)
+            mode,kind,_=self.entries[name]
+            if mode not in {'100644','100755'} or kind!='blob':
+                raise ValueError('Historical Git source is not a regular blob: '+name)
+        data=io.BytesIO(self._git('cat-file','--batch',input=''.join(self.entries[n][2]+'\n' for n in names).encode()))
+        for name in names:
+            oid=self.entries[name][2];header=data.readline().decode().split()
+            if len(header)!=3 or header[:2]!=[oid,'blob']:
+                raise ValueError('Historical Git blob unavailable: '+name)
+            size=int(header[2]);content=data.read(size)
+            digest=hashlib.new('sha1' if len(oid)==40 else 'sha256')
+            digest.update(b'blob '+str(size).encode()+b'\0'+content)
+            if len(content)!=size or data.read(1)!=b'\n' or digest.hexdigest()!=oid:
+                raise ValueError('Historical Git blob checksum differs: '+name)
+            self.contents[name]=content
+
+    def read(self,name):
+        if name not in self.contents:self._load([name])
+        return self.contents[name]
+
+    def inventory(self):
+        return {p:hashlib.sha256(self.read(p)).hexdigest() for p in sorted(self.entries) if
+                p.startswith('omiclass/') and p.endswith(('.py','.R')) or
+                p.startswith('omiclass_runtime/') and p.endswith('.py') or
+                p in {'full_runs/tools/bulkrnabert_attention.py','full_runs/tools/bulkrnabert_cuda_python.py'} or
+                p.startswith('installation/locks/linux-64/')}
+
+    def verify(self,expected):
+        for name,digest in expected.items():
+            if hashlib.sha256(self.read(name)).hexdigest()!=digest:
+                raise ValueError('Historical Git source checksum differs: '+name)
+
+    def descriptor(self):
+        return dict(repository=str(self.root),commit=self.commit,tree=self.tree)
+
+
+class _GitPath:
+    """Code-only Path view for the unmodified historical identity function.
+
+    Scientific resource paths and installed-library paths still use real Path.
+    No historical source is imported or written into the active filesystem.
+    """
+    def __init__(self,source,path):self.source=source;self.path=Path(path)
+    def resolve(self):return self
+    @property
+    def parents(self):return [_GitPath(self.source,p) for p in self.path.parents]
+    @property
+    def parent(self):return _GitPath(self.source,self.path.parent)
+    def rglob(self,pattern):
+        return (_GitPath(self.source,self.source.root/p) for p in self.source.entries
+                if (self.source.root/p).is_relative_to(self.path) and Path(p).match(pattern))
+    def read_bytes(self):return self.source.read(self.path.relative_to(self.source.root).as_posix())
+    def relative_to(self,other):return self.path.relative_to(other.path)
+    def __lt__(self,other):return self.path<other.path
+    def __str__(self):return str(self.path)
+
+
 def source_inventory(root):
+    if isinstance(root,GitSource):return root.inventory()
     root=Path(root)
     paths=[*(root/'omiclass').rglob('*.py'),*(root/'omiclass').rglob('*.R'),
            *(root/'omiclass_runtime').rglob('*.py')]
@@ -31,8 +122,10 @@ def source_inventory(root):
 
 def legacy_functions(source):
     """Load only the two frozen pure identity functions, never run old training."""
-    path=Path(source)/'omiclass/train/execution.py'
-    tree=ast.parse(path.read_text())
+    historical=source if isinstance(source,GitSource) else None
+    path=(historical.root if historical else Path(source))/'omiclass/train/execution.py'
+    text=historical.read('omiclass/train/execution.py').decode() if historical else path.read_text()
+    tree=ast.parse(text)
     functions=[node for node in tree.body if isinstance(node,ast.FunctionDef) and
                node.name in {'scientific','source_identity'}]
     if len(functions)!=2:raise ValueError('Unsupported historical cache implementation')
@@ -40,10 +133,17 @@ def legacy_functions(source):
     namespace=dict(Path=Path,os=os,json=json,hashlib=hashlib,__file__=str(path),
                    _identity=None,_identity_context=None,_resource_hashes={},digest=sha256)
     exec(compile(ast.Module(body=functions,type_ignores=[]),str(path),'exec'),namespace)
+    if historical:
+        if os.environ.get('OMICLASS_EXECUTION_COMPATIBILITY'):
+            raise ValueError('Do not combine Git recovery with source-identity overrides')
+        # Give only source_identity a Git-backed code path. The scientific()
+        # function keeps real filesystem hashing/stat for input/asset integrity.
+        globals_=dict(namespace,Path=lambda p:_GitPath(historical,p) if str(p)==str(path) else Path(p))
+        namespace['source_identity']=types.FunctionType(namespace['source_identity'].__code__,globals_)
     return namespace
 
 
-def cache_inventory(archive,run,source,locations=None):
+def cache_inventory(archive,run,source,locations=None, historical=None):
     """Reuse a verified transfer inventory; check actual marker/payload on use.
 
     This avoids hundreds of thousands of NFS opens just to rediscover filenames
@@ -66,7 +166,7 @@ def cache_inventory(archive,run,source,locations=None):
             files={r['relative']:r for r in doc['rows'] if r.get('type')=='file' and
                    r['relative'].startswith(prefixes)}
             del doc
-            original_identity=legacy_functions(source)['source_identity']()
+            original_identity=legacy_functions(historical or source)['source_identity']()
             for relative,marker in files.items():
                 if not relative.endswith('/complete.json'):continue
                 rel=Path(relative)
@@ -88,7 +188,8 @@ def cache_inventory(archive,run,source,locations=None):
 
 
 def prepare(archive, destination, *, bindings=None, approved_changes=(),
-            source_root=None, run_root=None, graph_path=None, read_only_root=None, source_roots=None):
+            source_root=None, run_root=None, graph_path=None, read_only_root=None, source_roots=None,
+            historical_git=None):
     """Explicit local preparation; destination must be outside the archive.
 
     approved_changes is an audited file allowlist, recorded verbatim. Merely
@@ -102,13 +203,15 @@ def prepare(archive, destination, *, bindings=None, approved_changes=(),
         raise ValueError('Recovery provenance must be outside the preserved archive')
     old=Path(source_root) if source_root is not None else archive/'project/omiclass'
     current=Path(__file__).resolve().parents[1]
-    before=source_inventory(old);after=source_inventory(current)
+    historical=GitSource(**historical_git) if historical_git else old
+    before=source_inventory(historical);after=source_inventory(current)
     locks=('conda-explicit.txt','pip-requirements.txt','manifest.json')
     for name in locks:
         path=Path('installation/locks/linux-64')/name
         if path.as_posix() not in before or before[path.as_posix()]!=after.get(path.as_posix()):
             raise ValueError('Recovery requires unchanged historical dependency locks')
-    locked=(old/'installation/locks/linux-64/conda-explicit.txt').read_text()
+    locked=(historical.read('installation/locks/linux-64/conda-explicit.txt').decode()
+            if historical_git else (old/'installation/locks/linux-64/conda-explicit.txt').read_text())
     extra_packages={name:re.search('/'+name+r'-([^-]+)-',locked)[1] for name in ('joblib','pydantic')}
     changed={p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)}
     if changed-set(approved_changes):
@@ -126,7 +229,7 @@ def prepare(archive, destination, *, bindings=None, approved_changes=(),
         return path
     graph_document=read(graph_path) if graph_path is not None else None
     locations={k:relocated(graph_document['config']['roots'][k]) for k in ('cache','checkpoints')} if graph_document else None
-    for key,row in cache_inventory(archive,run,old,locations):
+    for key,row in cache_inventory(archive,run,old,locations,historical if historical_git else None):
         previous=index.get(key)
         if isinstance(previous,list):
             if not any((p['sha256'],p['source'])==(row['sha256'],row['source']) for p in previous):previous.append(row)
@@ -178,6 +281,7 @@ def prepare(archive, destination, *, bindings=None, approved_changes=(),
         native_candidates_by_representation=native_candidates,path_roots=path_roots,
         read_only_roots=list(map(str,read_roots)),
         validation='Metadata inventoried; payload SHA-256 and exact historical key checked lazily on every hit')
+    if historical_git:manifest['historical_git']=historical.descriptor()
     atomic(destination/'recovery.json',manifest)
     return manifest
 
@@ -196,7 +300,8 @@ def session():
             raise ValueError('Recovery implementation/library identity differs')
         for name,version in doc['extra_packages'].items():
             if importlib.metadata.version(name)!=version:raise ValueError('Recovery package version differs: '+name)
-        if source_inventory(doc['source_root'])!=doc['original_source']:
+        historical=GitSource(**doc['historical_git']) if doc.get('historical_git') else doc['source_root']
+        if source_inventory(historical)!=doc['original_source']:
             raise ValueError('Preserved implementation differs')
         if source_inventory(Path(__file__).resolve().parents[1])!=doc['current_source']:
             raise ValueError('Reviewed implementation changed')
@@ -204,7 +309,7 @@ def session():
             raise ValueError('Recovery index differs')
         if os.environ.get('OMICLASS_EXECUTION_COMPATIBILITY'):
             raise ValueError('Do not combine source-identity compatibility overrides with verified recovery')
-        functions=legacy_functions(doc['source_root'])
+        functions=legacy_functions(historical)
         doc['_old_identity']=functions['source_identity']()
         doc['_scientific']=functions['scientific'];doc['_index']=read(doc['index']['path'])
         for old,row in doc['bindings'].items():

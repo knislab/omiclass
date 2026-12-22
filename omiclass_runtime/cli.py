@@ -38,6 +38,7 @@ def parser():
     recover.add_argument('--manifest',type=Path,required=True)
     recover.add_argument('--source-manifest',type=Path,required=True)
     recover.add_argument('--source-project',type=Path,required=True)
+    recover.add_argument('--source-commit',help='Verify historical source from this Git commit in the current checkout')
     recover.add_argument('--destination',type=Path,required=True)
     recover.add_argument('--approved-changes',type=Path,required=True)
     recover.add_argument('--bindings',type=Path)
@@ -141,7 +142,7 @@ def main(argv=None):
             result=prepare(graph,args.source_manifest,args.source_project,args.destination,
                 execute=args.execute,bindings=read(args.bindings) if args.bindings else None,
                 approved_changes=read(args.approved_changes),expected_completed=args.expect_completed,
-                expected_total=args.expect_stages,
+                expected_total=args.expect_stages,source_commit=args.source_commit,
                 progress=lambda row: print('Recovery verification: '+json.dumps(row),file=sys.stderr,flush=True))
             emit(result)
             return 0 if result['valid'] else 2

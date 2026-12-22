@@ -2,14 +2,13 @@
 
 Stage adoption resumes an existing experiment into **new managed output roots**.
 It never rewrites original receipts, producer identities, states or models.
-The original graph, source checkout and all retained dependencies must remain
-available read-only. Rollback means stopping the new run and returning to its
+The original graph and all retained dependencies must remain available read-only.
+Historical source can be verified either from a frozen checkout (the default) or
+directly from Git objects in the updated active checkout using `--source-commit`.
+Rollback means stopping the new run and returning to its
 original graph/configuration; no reverse migration of old files is necessary.
-If the installed framework package has been refreshed, explicitly select the
-preserved source checkout when inspecting the old plan, for example by running
-`"$PY" -B -m omiclass_runtime status --manifest "$SOURCE_GRAPH" --json` from
-`$SOURCE_PROJECT/omiclass` (without `-I`). Do not mix a refreshed installed
-package with an old graph and assume this selects the old implementation.
+Inspect the historical run through recovery verification. Running its old graph
+with a refreshed installed package does not select the historical implementation.
 Do not run the original and recovered experiment concurrently.
 
 ## Verification and reuse
@@ -58,10 +57,22 @@ from its pool submission directories. Require one unambiguous original graph.
 The target configuration must retain the original scientific selection and
 read-only inputs/assets, with a distinct run tag and writable roots outside
 the original project (and outside the entire archive when a preservation
-snapshot is present). Keep its original source checkout frozen; use a separate
-checkout for optimized code. Updating that original checkout in place would
-correctly fail original-source verification. Save plans
+snapshot is present). If updating the original checkout in place, set
+`source_root` to that active checkout and pass `--source-commit` to both
+verification commands below. Without that option, the original source checkout
+must remain frozen. Save plans
 inside a configured writable root, not the project directory.
+
+Git mode reads historical blobs in memory; it creates no checkout, worktree or
+extracted source directory and never fetches objects automatically. It verifies
+Git blob identities and every source SHA-256 recorded in the original graph,
+then applies the same source-change allowlist, scientific catalogue, dependency
+lock, installed-library, input and artifact checks as directory mode. The full
+commit/tree identities and recorded checksums are pinned in the new recovery
+certificate and checked again by workers and submission guards. Missing or
+corrupt objects fail closed. Git must be available on login and worker nodes,
+and the historical objects must remain accessible in the active repository.
+The original receipts and producer identities are not rewritten.
 
 ```bash
 PY=/absolute/path/to/validated/environment/bin/python
@@ -71,6 +82,9 @@ SOURCE_GRAPH=/absolute/path/to/original/graph.json
 NEW_INTERMEDIATES=/absolute/path/to/new-run/intermediates
 PLAN="$NEW_INTERMEDIATES/recovery-target.plan.json"
 RECOVERY="$NEW_INTERMEDIATES/verified-recovery"
+# For an updated single checkout; use HISTORICAL_SOURCE=() in frozen-checkout mode.
+HISTORICAL_SOURCE=(--source-commit 59e56120f701a892997ca2ab7800ac65d35eea04)
+unset R_HOME R_LIBS R_LIBS_USER R_LIBS_SITE
 
 # Check dependencies for the unfinished work as well as retained results.
 CUDA_VISIBLE_DEVICES= JAX_PLATFORMS=cpu "$PY" -I -B -m omiclass_runtime \
@@ -84,6 +98,7 @@ CUDA_VISIBLE_DEVICES= JAX_PLATFORMS=cpu "$PY" -I -B -m omiclass_runtime \
 "$PY" -I -B -m omiclass_runtime recovery-prepare \
   --manifest "$PLAN" --source-manifest "$SOURCE_GRAPH" \
   --source-project "$SOURCE_PROJECT" --destination "$RECOVERY" \
+  "${HISTORICAL_SOURCE[@]}" \
   --approved-changes docs/migration/stage-recovery-source-compatibility.json \
   --expect-stages 705 --expect-completed 560
 
@@ -91,6 +106,7 @@ CUDA_VISIBLE_DEVICES= JAX_PLATFORMS=cpu "$PY" -I -B -m omiclass_runtime \
 "$PY" -I -B -m omiclass_runtime recovery-prepare \
   --manifest "$PLAN" --source-manifest "$SOURCE_GRAPH" \
   --source-project "$SOURCE_PROJECT" --destination "$RECOVERY" \
+  "${HISTORICAL_SOURCE[@]}" \
   --approved-changes docs/migration/stage-recovery-source-compatibility.json \
   --expect-stages 705 --expect-completed 560 --execute
 
@@ -148,26 +164,34 @@ BulkRNABert extractions retain their history and obtain a fresh retry budget.
 The lower-level inventory contains 131,229 completed units and 11 native
 candidates. Real payload verification and exact-key eligibility are distinct.
 
+The single-checkout Git-object path was also validated against this preserved
+archive: all 182 recorded historical source checksums matched `59e5612`, all
+560 completions qualified, and the actual dispatcher preview retained exactly
+145 unfinished stages (140 CPU, 5 GPU). The audit blocked filesystem access to
+archived source files. Its cache bridge retained the 131,229-unit/11-candidate
+inventory. Seven targeted Git-mode tests and 24 existing adoption/cache-recovery
+tests passed, including corrupt/missing objects, changed inputs/configurations,
+artifact corruption and submission rejection. No training was executed.
+
 All 625 samples, original 500/125 sample-level partitions and seeds 11, 61, 73,
 80 and 89 remain unchanged. The known donor-independence limitation remains;
 MLP architecture, preprocessing and observed training instability remain.
 
 This local certificate cannot be copied to BIU: it pins local paths and runtime.
-After review/publication, use a separate checkout for optimized code and refresh
-only the framework in BIU's locked environment. Retain the original checkout at
-its producing revision; do not use the in-place checkout update example from
-[phase2-execution.md](phase2-execution.md) on that preserved source. Regenerate
-the certificate **on BIU** against its original graph and files. For example,
-the following offline configuration step uses a separately reviewed checkout
-and the existing transferred inputs/assets, without copying them:
+Use the single updated checkout for optimized code and refresh only the framework
+in BIU's locked environment. Regenerate the certificate **on BIU** against its
+original graph and files using `--source-commit 59e5612`. The following offline
+configuration step uses that checkout and the existing transferred inputs/assets,
+without copying them. The separate recovery project holds only new output and
+provenance roots; it does not contain another repository:
 
 ```bash
 ORIGINAL=/home/ls/katzm/omiclass_project
 RECOVERY_PROJECT="$HOME/omiclass_cll_phase4"
-# First obtain the reviewed optimized checkout here after publication.
-REPO="$RECOVERY_PROJECT/omiclass"
+REPO="$ORIGINAL/omiclass"
 SOURCE_GRAPH="$ORIGINAL/run-storage/cll-pool-v1/intermediates/cll_pool_v1/pool/submissions/submission-c298417f9ac04c708c508e1dc223b751/graph.json"
 test -f "$SOURCE_GRAPH"
+git -C "$REPO" cat-file -e 59e56120f701a892997ca2ab7800ac65d35eea04^{commit}
 # Preserve the installer's lexical prefix: /home/ls may resolve to /home/dsi.
 PREFIX="$("$ORIGINAL/envs/omiclass-native/bin/python" -I -B -c 'import json,sys;from pathlib import Path;p=Path(sys.argv[1]);d=json.loads((p/"envs/.omiclass-native-install/installation.json").read_text());assert Path(d["prefix"]).resolve()==(p/"envs/omiclass-native").resolve();print(d["prefix"])' "$ORIGINAL")"
 PY="$PREFIX/bin/python"
@@ -201,7 +225,8 @@ PYTHON
 Set `CONFIG="$RECOVERY_PROJECT/runtime.json"`,
 `NEW_INTERMEDIATES="$RECOVERY_PROJECT/run-storage/intermediates"`, and use
 `SOURCE_PROJECT="$ORIGINAL"` in the generic preparation sequence above.
-Select its original submission `graph.json` explicitly. This separate checkout
+Select its original submission `graph.json` explicitly and retain the
+`HISTORICAL_SOURCE` option in both prepare commands. Git object verification
 and new provenance use little additional storage; future result/checkpoint
 growth still requires quota headroom.
 Verify shared visibility/locking, quota and node-local scratch before allocating
