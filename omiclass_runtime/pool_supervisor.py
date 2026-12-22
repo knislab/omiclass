@@ -1,0 +1,105 @@
+"""Explicit bounded control-plane resubmission, never scientific computation.
+
+Useful for a GPU pool released while waiting for CPU source fits. Run only where
+site policy permits a lightweight scheduler client. Unreadable scheduler state
+fails closed; it cannot authorize duplicate paid allocations.
+"""
+from pathlib import Path
+import subprocess
+import time
+import os
+import pwd
+
+from .io import read
+from .pool_config import settings
+from .pool_dispatch import accepts
+from .pool_queue import Queue, directory, execution_identity, complete, cancel_path,allocation_name
+from .pool_policy import terminal
+from .profiles import profile
+
+
+def state(graph):
+    queue=Queue(graph)
+    from .provenance import runtime_identity
+    runtime=runtime_identity(graph['config'])
+    valid=lambda n:complete(graph,n,runtime)
+    records={n['id']:read(queue.path(n).with_suffix('.json')) for n in graph['nodes']
+             if queue.path(n).with_suffix('.json').is_file()}
+    blocked=terminal(graph['nodes'],records,valid,settings(graph['config'])['max_attempts'])
+    unfinished=[n for n in graph['nodes'] if not valid(n)]
+    useful=[n for n in unfinished if n['id'] not in blocked and not n.get('consume_only')]
+    nodes={n['id']:n for n in graph['nodes']}
+    ready=[n for n in useful if all(valid(nodes[d]) for d in n['dependencies'])]
+    pools=[name for name,pool in settings(graph['config'])['pools'].items()
+           if any(accepts(name,pool,n,profile(graph['config'],n)) for n in ready)]
+    return dict(unfinished=len(unfinished),useful=len(useful),ready_pools=pools,terminal=blocked)
+
+
+def active(graph,runner):
+    jobs={}
+    for path in (directory(graph)/'submissions').glob('submission-*/submission.json'):
+        record=read(path)
+        if execution_identity(read(record['manifest']))!=execution_identity(graph):continue
+        jobs.update({r['job_id']:r['pool'] for r in record.get('jobs',[])})
+    # Query current owned jobs rather than historical IDs: squeue can reject a
+    # completed ID after Slurm purges it, days before CPU source fits finish.
+    response=runner(['squeue','--noheader','--user='+pwd.getpwuid(os.getuid()).pw_name,
+                     '--format=%A|%j'],capture_output=True,text=True,check=True)
+    names={allocation_name(graph,name):name for name in settings(graph['config'])['pools']}
+    pools=set()
+    for line in response.stdout.splitlines():
+        if not line.strip():continue
+        fields=line.strip().split('|',1)
+        if len(fields)!=2:raise ValueError('Unreadable scheduler state; refusing resubmission')
+        job,name=fields
+        if job in jobs:pools.add(jobs[job])
+        if name in names:pools.add(names[name])
+    return pools
+
+
+def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=None):
+    from .stage_adoption import guard
+    guard(graph,fresh=execute)
+    if timeout<=0 or interval<=0:raise ValueError('Supervisor requires finite positive time limits')
+    if not execute:
+        from .pool_slurm import preview
+        return dict(executed=False,preview=preview(graph),supervisor_timeout_seconds=timeout,
+                    note='Explicit execution may submit paid allocations; budgets apply at allocation startup')
+    from .pool_slurm import submit
+    from .allocation_budget import Budget
+    from .io import lock
+    from .stages import initialize
+    from .config import activate
+    with activate(graph['config']):initialize(graph['config'])
+    run=runner or subprocess.run;pause=sleep or time.sleep
+    end=time.monotonic()+timeout
+    # One supervisor per exact scientific selection; allocations keep their
+    # independent durable claims. No heartbeat expiry steals a live owner.
+    with lock(directory(graph)/('supervisor-'+execution_identity(graph)+'.lock'),blocking=False):
+        while time.monotonic()<end:
+            if cancel_path(graph).exists():return dict(status='cancelled')
+            progress=state(graph)
+            if not progress['useful']:
+                return dict(status='complete' if not progress['unfinished'] else 'terminal_dependencies',**progress)
+            live=active(graph,run);ready=[];exhausted=[]
+            blockers={}
+            previous={}
+            for path in sorted((directory(graph)/'allocations').glob('*/status.json'),key=lambda p:p.stat().st_mtime_ns):
+                row=read(path)
+                if row.get('graph_identity')==graph['identity']:previous[row['pool']]=row
+            for name in progress['ready_pools']:
+                if name in live:continue
+                if previous.get(name,{}).get('status') in {'unschedulable','persistent_budget','persistent_free_space'}:
+                    blockers[name]=previous[name]['status'];continue
+                budget=Budget(graph,name,'preview')
+                rows=read(budget.path) if budget.path.exists() else {}
+                if len(rows)>=budget.cycles or sum(r['charged_seconds'] for r in rows.values())+budget.wall>budget.maximum:
+                    exhausted.append(name)
+                else:ready.append(name)
+            if blockers and not live and not ready:return dict(status='configuration_blocker',pools=blockers,**progress)
+            if ready:submit(graph,execute=True,runner=run,ready_only=True,only_pools=ready)
+            elif not live and exhausted:return dict(status='allocation_budget_exhausted',pools=exhausted,**progress)
+            elif not live and not progress['ready_pools']:
+                return dict(status='unresolved_dependencies',**progress)
+            pause(min(interval,max(0,end-time.monotonic())))
+    return dict(status='supervisor_timeout',note='Existing allocations retain their configured bounds')

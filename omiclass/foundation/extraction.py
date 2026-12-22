@@ -257,20 +257,23 @@ def _extract_bert_worker(frame, cfg, out, tokens, *, durable_out):
     interpreter = Path(interpreter).expanduser().absolute()
     if os.environ.get('OMICLASS_BULKRNABERT_PYTHON') and (not interpreter.is_file() or not os.access(interpreter, os.X_OK)):
         raise ValueError('BulkRNABERT Python executable is missing: ' + str(interpreter))
-    cmd = [str(interpreter), "-B", str(Path(bulkrnabert_worker.__file__).resolve()),
+    arguments = [
         "--root-dir", str(Path(b.root_dir).resolve()), "--checkpoint-directory", str(Path(b.checkpoint_directory).resolve()),
         "--model-name", b.model_name, "--input", str(out / "worker-input.npz"), "--output", str(out / "worker-output.npz"),
         "--batch-size", str(b.batch_size), "--device", b.device, "--input-scale", "log10_tpm"]
     if cfg.foundation.seed_policy == 'runtime_v1':
-        cmd += ["--seed", str(cfg.runtime.random_state)]
+        arguments += ["--seed", str(cfg.runtime.random_state)]
     token_cache = durable_out / "tokens" if tokens else None
     if token_cache is not None:
-        cmd += ["--token-dir", str(token_cache)]
+        arguments += ["--token-dir", str(token_cache)]
+    from omiclass.features.bulkrnabert_runtime import worker_command
+    cmd = worker_command(Path(bulkrnabert_worker.__file__).resolve(), arguments, b.python_executable)
     runtime = out / "runtime"
     runtime.mkdir(exist_ok=False)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1", XLA_PYTHON_CLIENT_PREALLOCATE="false",
         JAX_COMPILATION_CACHE_DIR=str(runtime / "jax"), XDG_CACHE_HOME=str(runtime / "cache"))
     env.pop("PYTHONPATH", None)
+    env['OMICLASS_BULKRNABERT_BASE_PYTHON']=cmd[0]
     subprocess.run(cmd, cwd=out, env=env, check=True)
     with np.load(out / "worker-output.npz", allow_pickle=False) as z:
         if z["sample_ids"].astype(str).tolist() != frame.columns.tolist():

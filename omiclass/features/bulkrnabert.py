@@ -124,15 +124,17 @@ class BulkRNABertFeatureExtractor:
         output_path = workdir / 'output.npz'
         np.savez(input_path, tpm=values, sample_ids=np.asarray(sample_ids, dtype=str),
                  gene_ids=np.asarray(Path(cfg.vocabulary_path).read_text().splitlines(), dtype=str))
-        command = [str(Path(os.environ.get('OMICLASS_BULKRNABERT_PYTHON',
-                                         cfg.python_executable)).expanduser().absolute()),
-                   str(Path(__file__).with_name('bulkrnabert_worker.py').resolve()),
+        arguments = [
                    '--root-dir', str(Path(cfg.root_dir).resolve()),
                    '--checkpoint-directory', str(Path(cfg.checkpoint_directory).resolve()),
                    '--model-name', cfg.model_name, '--input', str(input_path),
                    '--output', str(output_path), '--batch-size', str(cfg.batch_size),
                    '--device', cfg.device]
+        from omiclass.features.bulkrnabert_runtime import worker_command
+        command = worker_command(Path(__file__).with_name('bulkrnabert_worker.py').resolve(),
+                                 arguments, cfg.python_executable)
         env = dict(os.environ)
+        env['OMICLASS_BULKRNABERT_BASE_PYTHON']=command[0]
         env.pop('PYTHONPATH', None)
         env['PYTHONNOUSERSITE'] = '1'
         env['PYTHONDONTWRITEBYTECODE'] = '1'

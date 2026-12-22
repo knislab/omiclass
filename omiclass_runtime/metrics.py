@@ -26,7 +26,12 @@ def process_tree(pid):
         current=todo.pop()
         if current in found:continue
         found.add(current)
-        try:todo.extend(int(p) for p in Path(f'/proc/{current}/task/{current}/children').read_text().split())
+        try:
+            # Children spawned by R/joblib management threads belong to those
+            # threads, not necessarily /task/<main pid>/children.
+            for task in Path(f'/proc/{current}/task').iterdir():
+                try:todo.extend(int(p) for p in (task/'children').read_text().split())
+                except OSError:pass
         except OSError:pass
     return found
 
@@ -38,6 +43,7 @@ class Meter:
                          peak_local_scratch_allocated_bytes=0,measurement_errors=0,
                          peak_scope='sampled owned Python/R/joblib descendants; short peaks may be missed')
         self.thread=threading.Thread(target=self._loop,daemon=True)
+        self.last_disk=0
 
     def sample(self):
         rss=pss=0
@@ -47,10 +53,13 @@ class Meter:
                     if line.startswith('Rss:'):rss+=int(line.split()[1])*1024
                     if line.startswith('Pss:'):pss+=int(line.split()[1])*1024
             except OSError:self.result['measurement_errors']+=1
-        disk=measure(self.scratch)
+        # Local scratch reconciliation is independent of fast RAM sampling.
+        disk = None
+        if time.monotonic()-self.last_disk >= max(30,self.interval):
+            disk=measure(self.scratch);self.last_disk=time.monotonic()
         self.result['samples']+=1
         for name,value in [('peak_owned_tree_rss_bytes',rss),('peak_owned_tree_pss_bytes',pss),
-                           ('peak_local_scratch_allocated_bytes',disk['allocated_bytes'])]:
+                           ('peak_local_scratch_allocated_bytes',disk['allocated_bytes'] if disk else 0)]:
             self.result[name]=max(self.result[name],value)
 
     def _loop(self):

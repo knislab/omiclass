@@ -14,10 +14,14 @@ def write_json(path, value):
         from omiclass.utils.artifacts import pack_provenance
         value=pack_provenance(value)
     path.write_text(json.dumps(value, indent=2, default=lambda x: x.item() if isinstance(x, np.generic) else str(x), allow_nan=False) + "\n")
+    from omiclass.utils.storage_events import notice
+    notice(path)
 
 
 def save_frame(path, frame):
     np.savez(path, values=frame.to_numpy(), index=np.asarray(frame.index, dtype=str), columns=np.asarray(frame.columns, dtype=str))
+    from omiclass.utils.storage_events import notice
+    notice(path)
 
 
 def load_frame(path):
@@ -26,8 +30,8 @@ def load_frame(path):
             handle=json.loads(str(z['shared_payload']))
             if handle.get('format')=='omiclass-frame-v1':
                 from omiclass.utils.artifacts import verify_file
-                verify_file(handle['path'],handle['sha256'])
-                return load_frame(handle['path'])
+                path=verify_file(handle['path'],handle['sha256'])
+                return load_frame(path)
             from omiclass.utils.artifacts import get
             return get(handle, mmap=True).features
         return pd.DataFrame(z["values"], index=z["index"].astype(str), columns=z["columns"].astype(str))

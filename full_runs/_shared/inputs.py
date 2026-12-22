@@ -53,8 +53,15 @@ def dependency_paths(plan):
 
 
 def source_identities(plan):
-    return {p: dict(sha256=sha256(p), bytes=Path(p).stat().st_size)
-            if Path(p).is_file() else dict(absent=True) for p in dependency_paths(plan)}
+    resolve=Path
+    checksum=sha256
+    if os.environ.get('OMICLASS_STAGE_RECOVERY_MANIFEST'):
+        from omiclass_runtime.stage_adoption import resolver
+        from omiclass.utils.artifacts import cached_checksum
+        reader=resolver()
+        if reader:resolve=reader.resolve;checksum=cached_checksum
+    return {p: dict(sha256=checksum(resolve(p)), bytes=resolve(p).stat().st_size)
+            if resolve(p).is_file() else dict(absent=True) for p in dependency_paths(plan)}
 
 
 def write_matrix(source, destination, columns):
@@ -80,6 +87,10 @@ def _write_matrix(source, destination, columns):
 
 
 def prepare_shared(plan, source_hashes):
+    if os.environ.get('OMICLASS_STAGE_RECOVERY_MANIFEST'):
+        from omiclass_runtime.stage_adoption import prepared
+        adopted=prepared(plan,materialize=True)
+        if adopted is not None:return adopted
     if not os.environ.get('OMICLASS_PORTABLE'):
         return _prepare_shared_impl(plan, source_hashes)
     import copy

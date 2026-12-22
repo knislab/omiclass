@@ -26,7 +26,9 @@ def report(graph,query_scheduler=False):
             peak_worker_tree_rss_bytes=peak,
             peak_worker_tree_pss_bytes=max(m.get('peak_worker_tree_pss_bytes', 0) for m in metrics),
             peak_scratch_bytes=scratch,
-            peak_persistent_bytes=max(m.get('peak_persistent_bytes', 0) for m in metrics),
+            peak_persistent_bytes=max((m['peak_persistent_bytes'] for m in metrics
+                if m.get('peak_persistent_bytes') is not None),default=None),
+            leased_core_seconds=sum(m.get('leased_core_seconds',0) for m in metrics),
             peak_gpu_vram_bytes=max((m['peak_gpu_vram_bytes'] for m in metrics if m.get('peak_gpu_vram_bytes') is not None), default=None),
             cache_hits=sum(m.get('cache_hits', 0) for m in metrics))
         recommendations[group] = dict(sample_count=len(rows), applied=False,
@@ -51,7 +53,7 @@ def report(graph,query_scheduler=False):
             selected=[r for r in rows if r['pool']==name]
             if not selected:continue
             capacity=read(p);recommended=recommendations[group]
-            counts=[len(capacity['cpus'])//max(r['reservation']['cpus'] for r in selected),
+            counts=[len(capacity['cpus'])//max(r['reservation'].get('maximum_cpus',r['reservation']['cpus']) for r in selected),
                 capacity['memory']//(recommended['suggested_memory_gib']*GIB),
                 capacity['scratch']//(recommended['suggested_scratch_gib']*GIB)]
             gpus=max(r['reservation']['gpus'] for r in selected)
@@ -59,11 +61,12 @@ def report(graph,query_scheduler=False):
             candidates[name]=dict(candidate_concurrency=int(min(counts)),applied=False,
                 note='Observed resource ceiling per allocation; ignores current concurrency caps and is not a throughput guarantee')
         recommendations[group]['pool_capacity_candidates']=candidates
-    return dict(groups=summaries, recommendations=recommendations,
+    budgets={p.name:read(p) for p in root.glob('budget-*.json')}
+    return dict(groups=summaries, recommendations=recommendations,allocation_budgets=budgets,
         node_statuses=dict(Counter(r.get('status', 'unknown') for r in live)),
         attempts=dict(Counter(r.get('status', 'unknown') for r in records)),
         allocations=allocations, storage=storage,attempt_records=records,jobs=jobs,scheduler=scheduler,
-        measurement_scope='sampled owned worker trees; persistent cache paths can overlap; GPU utilization is device-scoped; unavailable GPU metrics are null',
+        measurement_scope='sampled owned worker trees; persistent storage is allocation-wide in the background ledger, not attributed per stage; GPU utilization is device-scoped; unavailable metrics are null',
         profile_changes_applied=False)
 
 

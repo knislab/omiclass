@@ -24,6 +24,29 @@ def validation_tool():
     return module
 
 
+def test_phase2_gpu_tool_isolated_help_and_actual_production_context(tmp_path):
+    root=Path(__file__).resolve().parents[1];path=root/'tools/validate_phase2_gpu.py'
+    result=subprocess.run([sys.executable,'-I','-B',str(path),'--help'],capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    spec=importlib.util.spec_from_file_location('phase2_gpu_validation_test',path)
+    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+    command=module.gpu_command(root,tmp_path,tmp_path/'models','bulkrnabert')
+    assert command[:4]==[sys.executable,'-I','-B','-c']
+    compile(command[4],'<production-gpu-validation>','exec')
+    assert "with encoder_mode(cfg,'bulkrnabert')" in command[4]
+
+
+def test_configured_console_bootstrap_preserves_its_venv_python(tmp_path,monkeypatch):
+    from omiclass.features.bulkrnabert_runtime import worker_command
+    binary=tmp_path/'bin';binary.mkdir()
+    python=binary/'python';python.symlink_to(sys.executable)
+    wrapper=binary/'omiclass-bulkrnabert-python';wrapper.write_text('#!/usr/bin/env python3\n')
+    monkeypatch.delenv('OMICLASS_BULKRNABERT_BASE_PYTHON',raising=False)
+    monkeypatch.delenv('OMICLASS_BULKRNABERT_PYTHON',raising=False)
+    command=worker_command(tmp_path/'worker.py',['--device','gpu'],configured=wrapper)
+    assert command[:4]==[str(python),'-B',str(wrapper),'-B']
+
+
 def test_api_preserves_virtualenv_through_normalization_freeze_and_worker(tmp_path, monkeypatch):
     environment = tmp_path/'venv'
     (environment/'bin').mkdir(parents=True)
@@ -57,6 +80,33 @@ def test_api_preserves_virtualenv_through_normalization_freeze_and_worker(tmp_pa
     assert observed[0][0] == str(python)
     assert observed[0][observed[0].index('--device')+1] == 'gpu'
     assert fitted.features.shape == (2,256)
+
+
+def test_production_bootstrap_is_bound_under_hostile_path(tmp_path,monkeypatch):
+    from full_runs.tools.bulkrnabert_cuda_python import configure_runtime
+    from omiclass_runtime.config import activate,load
+    config=load(overrides={'commands':{'python':sys.executable},'bert_python':sys.executable},environ={})
+    monkeypatch.setenv('PATH','/usr/bin:/bin')
+    monkeypatch.delenv('OMICLASS_BULKRNABERT_PYTHON',raising=False)
+    monkeypatch.delenv('OMICLASS_BULKRNABERT_BASE_PYTHON',raising=False)
+    captured=[]
+    def worker(command,**kwargs):
+        captured.append((command,kwargs['env']))
+        np.savez(Path(command[command.index('--output')+1]),embeddings=np.ones((2,256)),
+                 sample_ids=np.asarray(['a','b']),metadata=json.dumps({'devices':['cuda:0']}))
+    monkeypatch.setattr('omiclass.foundation.extraction.subprocess.run',worker)
+    cfg=Config(project={'meta_path':tmp_path/'metadata.csv','cluster_column':'label'},
+               foundation={'enabled':True,'model':'bulkrnabert','input_scale':'tpm'},
+               bulkrnabert={'root_dir':tmp_path,'python_executable':sys.executable,'device':'gpu'})
+    exchange=tmp_path/'exchange';exchange.mkdir()
+    with activate(config):
+        wrapper=configure_runtime()
+        _extract_bert_worker(pd.DataFrame([[1.,2.]],index=['g'],columns=['a','b']),cfg,
+                             exchange,False,durable_out=tmp_path)
+    command,env=captured[0]
+    assert command[:4]==[sys.executable,'-B',wrapper,'-B']
+    assert env['OMICLASS_BULKRNABERT_BASE_PYTHON']==sys.executable
+    assert env['PATH']=='/usr/bin:/bin'
 
 
 def successful_native(folder):

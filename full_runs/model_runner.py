@@ -302,9 +302,10 @@ def run_jobs(plan, lane, expected, context, lane_lock, blocked, limit, implement
     return outcomes
 
 
-def comparisons(plan, lane, completed):
+def comparisons(plan, lane, completed, *, receipt_paths=None, resolve=None):
     """Restore the original cross-family choice using only training CV scores."""
     groups = {}
+    resolve=resolve or Path
     for job in plan['jobs']:
         if job['lane'] == lane:
             groups.setdefault(job['comparison_group'], []).append(job)
@@ -315,9 +316,9 @@ def comparisons(plan, lane, completed):
         rows = []
         if not missing:
             for job in jobs:
-                receipt = read(legacy.state_path(plan, job))
-                result = read(Path(receipt['attempt']) / 'worker_result.json')
-                for row in table(Path(result['out_dir']) / 'leaderboard.csv'):
+                receipt = read((receipt_paths or {}).get(job['id'],legacy.state_path(plan, job)))
+                result = read(resolve(Path(receipt['attempt']) / 'worker_result.json'))
+                for row in table(resolve(Path(result['out_dir']) / 'leaderboard.csv')):
                     score = float(row['selection_score_mean'])
                     require(math.isfinite(score), 'Nonfinite classifier selection score')
                     rows.append(dict(row, task=job['id'], run=result['out_dir']))

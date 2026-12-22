@@ -86,7 +86,7 @@ class JobLog:
             # are inclusive wall seconds and must not be added as CPU hours.
             totals = summary.setdefault('execution', {})
             for key, count in (execution or {}).items():
-                target = key if key in totals or len(totals) < 256 else 'other'
+                target = key if key.startswith('total:') or key in totals or len(totals) < 256 else 'other'
                 totals[target] = totals.get(target, 0) + count
             if latest:
                 summary['latest_milestone'] = _small(latest)
@@ -138,6 +138,12 @@ class JobLog:
         stage = str(record.get('stage', ''))[:80]
         label = (str(event)[:80] + (':' + stage if stage else '')).encode('ascii', 'replace').decode()
         with self.mutex:
+            if event in {'cache_hit','cache_miss','verified_legacy_cache_hit','optimizer_fold_committed',
+                         'optimizer_fold_reused','search_started','search_completed',
+                         'estimator_fit_started','estimator_fit_completed','estimator_fit_failed'}:
+                self.execution['total:'+event]+=1
+            if event=='bayesian_iteration':
+                self.execution['total:bayesian_trials_completed']+=fields.get('completed_trials',1)
             detail = None
             if event in {'cache_hit', 'cache_miss'}:
                 detail = ':'.join((event, str(fields.get('cache', 'unknown'))[:60],

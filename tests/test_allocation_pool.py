@@ -43,7 +43,14 @@ def execute(config,node,directory,cpus):
         flag.write_text('checkpoint preserved')
         from omiclass_runtime.signals import InterruptedRun
         raise InterruptedRun('controlled checkpoint boundary')
-    time.sleep(node.get('delay',.1))
+    if node.get('lease_test'):
+        from omiclass.utils.resource_phase import phase
+        for _ in range(node.get('phase_rounds',1)):
+            with phase('fixture-fit'):
+                event('phase')
+                time.sleep(node.get('delay',.1))
+    else:
+        time.sleep(node.get('delay',.1))
     result=directory/'values.json'
     # Same deterministic tiny computation regardless of process schedule.
     atomic(result,dict(values=[(node['seed']+i)**2 for i in range(10)]))
@@ -327,14 +334,114 @@ def test_cancel_drains_and_resumes_without_duplicate_completion(config,tmp_path)
     assert all(complete(g,n) for n in g['nodes'])
 
 
-def test_memory_reservation_overrun_stops_and_bounds_retries(config,tmp_path):
+def test_memory_estimate_overrun_borrows_safe_allocation_headroom(config,tmp_path):
     config['resources']['default']['memory']='1M'
     g=graph(config,[node('overrun',delay=2)])
-    assert execute(g,tmp_path)['status']=='retry_limit'
+    assert execute(g,tmp_path)['status']=='complete'
     from omiclass_runtime.pool_report import report
     records=report(g)['attempt_records']
-    assert len(records)==2 and all(r['status']=='failed' for r in records)
-    assert all(r['metrics']['stop_reason']=='worker_memory_reservation_exceeded' for r in records)
+    assert len(records)==1 and records[0]['status']=='complete'
+    assert records[0]['metrics']['peak_worker_tree_rss_bytes']>1024**2
+    assert records[0]['metrics']['stop_reason'] is None
+
+
+def test_real_worker_cpu_lease_grows_and_returns_at_safe_boundaries(config,tmp_path):
+    config['resources']['default']['cpus']=2
+    g=graph(config,[node('leased',lease_test=True)])
+    assert execute(g,tmp_path)['status']=='complete'
+    events=[json.loads(s) for s in (Path(config['roots']['results'])/'events.jsonl').read_text().splitlines()]
+    assert [len(e['cpus']) for e in events]==[1,2,1]
+    assert {p.name for p in Path(config['roots']['scratch']).iterdir()}=={'.omiclass-runtime-owner.json'}
+
+
+def test_gpu_exhaustion_releases_while_unrelated_cpu_work_remains(config,tmp_path,monkeypatch):
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES','GPU-fixture')
+    config['pool']['pools']['gpu']=dict(kind='gpu',allocation=dict(time='00:10:00',gpus=1))
+    g=graph(config,[node('gpu-failed',stage='extract',requires_gpu=True),node('cpu-active')])
+    initialize(config);q=Queue(g)
+    atomic(q.path(g['nodes'][0]).with_suffix('.json'),dict(node='gpu-failed',status='failed',failures=2))
+    fd=try_lock(q.path(g['nodes'][1]).with_suffix('.lock'))
+    atomic(q.path(g['nodes'][1]).with_suffix('.json'),dict(node='cpu-active',status='running'))
+    from omiclass_runtime.io import lock
+    with lock(q.root/'admission.lock'):q.register(g['nodes'][1])
+    manifest=tmp_path/'gpu.json';atomic(manifest,g)
+    try:
+        assert Dispatcher(g,manifest,'gpu',popen=launch).run()['status']=='retry_limit'
+    finally:fd.close()
+
+
+def test_whole_allocation_pressure_interrupts_then_refuses_unsafe_readmission(config,tmp_path,monkeypatch):
+    monkeypatch.setattr('omiclass_runtime.pool_dispatch.usage',lambda *a:dict(rss_bytes=3*GIB,pss_bytes=3*GIB,
+        cpu_seconds=0,measurement_errors=0,gpu_utilization_percent=None,gpu_vram_bytes=None))
+    config['pool']['memory_pressure_seconds']=0
+    g=graph(config,[node('pressure',delay=2)])
+    assert execute(g,tmp_path)['status']=='unschedulable'
+    from omiclass_runtime.pool_report import report
+    attempts=report(g)['attempt_records']
+    assert len(attempts)==1 and attempts[0]['status']=='interrupted'
+    assert attempts[0]['metrics']['stop_reason']=='allocation_memory_pressure'
+
+
+def test_scratch_pressure_uses_allocation_limit_and_preserves_retryability(config,tmp_path,monkeypatch):
+    monkeypatch.setattr('omiclass_runtime.pool_dispatch.measure_paths',lambda *a:dict(allocated_bytes=GIB,files=1))
+    g=graph(config,[node('scratch-pressure',delay=2)])
+    assert execute(g,tmp_path)['status']=='unschedulable'
+    from omiclass_runtime.pool_report import report
+    attempts=report(g)['attempt_records']
+    assert len(attempts)==1 and attempts[0]['status']=='interrupted'
+    assert attempts[0]['metrics']['stop_reason']=='allocation_scratch_pressure'
+
+
+def test_fast_samples_retain_last_scratch_observation_instead_of_historic_peak(config,tmp_path,monkeypatch):
+    n=node('sample');g=graph(config,[n]);initialize(config)
+    d=Dispatcher(g,tmp_path/'unused','cpu');d.queue=Queue(g)
+    monkeypatch.setattr('omiclass_runtime.pool_dispatch.usage',lambda *a:dict(rss_bytes=1,pss_bytes=1,
+        cpu_seconds=0,measurement_errors=0,gpu_utilization_percent=None,gpu_vram_bytes=None))
+    item=dict(process=type('P',(),{'pid':os.getpid()})(),row=dict(gpus=[],observed_scratch=17,reservation=reservation(config,n)),
+        node=n,scratch=tmp_path/'scratch',disk_sample_at=time.time(),metrics=dict(samples=0,measurement_errors=0,
+        peak_worker_tree_rss_bytes=0,peak_worker_tree_pss_bytes=0,cpu_seconds=0,peak_scratch_bytes=100,
+        peak_gpu_vram_bytes=None,gpu_utilization_sum=0,gpu_samples=0))
+    d.sample(item)
+    assert item['row']['observed_scratch']==17 and item['metrics']['peak_scratch_bytes']==100
+
+
+def test_explicit_supervisor_defers_then_submits_only_ready_pools(config,tmp_path,monkeypatch):
+    from omiclass_runtime import pool_supervisor as supervisor
+    g=graph(config,[node('cpu')]);calls=[]
+    statuses=iter([dict(unfinished=1,useful=1,ready_pools=['cpu'],terminal={}),
+                   dict(unfinished=0,useful=0,ready_pools=[],terminal={})])
+    monkeypatch.setattr(supervisor,'state',lambda g:next(statuses))
+    monkeypatch.setattr(supervisor,'active',lambda *a:set())
+    monkeypatch.setattr('omiclass_runtime.pool_slurm.submit',lambda *a,**kw:calls.append(kw))
+    result=supervisor.watch(g,execute=True,timeout=2,interval=.01,sleep=lambda n:None)
+    assert result['status']=='complete'
+    assert len(calls)==1 and calls[0]['ready_only'] and calls[0]['only_pools']==['cpu']
+    assert not supervisor.watch(g,execute=False)['executed']
+
+
+def test_priority_aging_eventually_admits_other_configurations(config,tmp_path):
+    config['resources']['configurations']={'high':{'priority':100},'low':{'priority':0}}
+    g=graph(config,[node('high'),node('low')]);d=Dispatcher(g,tmp_path/'unused','cpu')
+    d.history={};d.ready_since={'high':time.time(),'low':time.time()-3600}
+    assert d.ready(g['nodes'])[0]['id']=='low'
+
+
+def test_supervisor_handles_purged_ids_unrelated_jobs_and_unrecorded_tagged_submissions(config,tmp_path):
+    from omiclass_runtime.pool_supervisor import active
+    from omiclass_runtime.pool_queue import directory,allocation_name
+    from types import SimpleNamespace
+    g=graph(config,[node('cpu')]);initialize(config)
+    root=directory(g);manifest=tmp_path/'saved-graph.json';atomic(manifest,g)
+    atomic(root/'submissions/submission-test/submission.json',dict(manifest=str(manifest),
+        jobs=[dict(pool='cpu',job_id='111')]))
+    def scheduler(command,**kwargs):
+        assert not any(arg.startswith('--jobs=') for arg in command)
+        assert any(arg.startswith('--user=') for arg in command)
+        return SimpleNamespace(stdout='222|unrelated-experiment\n333|'+allocation_name(g,'cpu')+'\n')
+    assert active(g,scheduler)=={'cpu'}
+    assert active(g,lambda *a,**kw:SimpleNamespace(stdout='222|unrelated-experiment\n'))==set()
+    def failed(*a,**kw):raise subprocess.CalledProcessError(1,a[0])
+    with pytest.raises(subprocess.CalledProcessError):active(g,failed)
 
 
 def test_offline_workflows_keep_all_scientific_nodes_and_cll_705_stages(config):

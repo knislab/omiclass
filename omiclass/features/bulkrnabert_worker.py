@@ -83,6 +83,9 @@ def _extract(args):
     import jax
     import jax.numpy as jnp
     require_requested_backend(jax, args.device)
+    from bulkrnabert_runtime import runtime_report
+    actual_runtime = runtime_report(jax)
+    print('[bulkrnabert] runtime: ' + json.dumps(actual_runtime, sort_keys=True), flush=True)
     from multiomics_open_research.bulk_rna_bert.pretrained import get_bulkrnabert_pretrained_model
     from multiomics_open_research.common.preprocess import preprocess_omic
 
@@ -154,6 +157,7 @@ def _extract(args):
                 'input_scale': args.input_scale, 'max_normalization': 'official tokenizer, once',
                 'jax': jax.__version__, 'haiku': hk.__version__, 'numpy': np.__version__,
                 'python_executable': sys.executable,
+                'execution_runtime': actual_runtime,
                 'devices': [str(d) for d in jax.devices()]}
     maps = Path('/proc/self/maps')
     if maps.is_file():

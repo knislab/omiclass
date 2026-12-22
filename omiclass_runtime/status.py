@@ -78,6 +78,15 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         directory=node_directory(config,node);path=directory/'state.json'
         try:record=read(path) if path.is_file() else {}
         except (OSError,ValueError):record=dict(status='invalid',reason='Unreadable execution record')
+        if config.get('recovery'):
+            from .stage_adoption import record as adopted_record,history
+            try:
+                adopted=adopted_record(graph,node)
+                if adopted is not None:record=adopted
+                elif not record:
+                    inherited=history(graph,node)
+                    if inherited:record=dict(status=inherited['status'],recovery_history=inherited.get('history'))
+            except (OSError,ValueError,KeyError) as exc:record=dict(status='invalid',reason=str(exc))
         if node['id'] in submitted and record.get('status')!='complete':
             job,index=submitted[node['id']]
             record=dict(record,slurm_job_id=job,slurm_array_job_id=job,slurm_array_task_id=index)
@@ -106,10 +115,10 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
             status='retrying' if record.get('attempt_number',0)>1 else 'running'
         if status=='complete':
             result=record.get('result',{})
-            if result.get('receipt'):
+            if result.get('receipt') and not record.get('adoption'):
                 p=Path(result['receipt'])
                 if not p.is_file() or sha256(p)!=result.get('sha256'):status='invalid'
-            if verify:
+            if verify and not record.get('adoption'):
                 try:
                     if not verify_result(config,node,result):status='invalid'
                 except (OSError,ValueError,KeyError,TypeError):status='invalid'
@@ -117,6 +126,7 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         row=dict(id=node['id'],task=node['task'],seed=node['seed'],stage=node['stage'],backend=node['backend'],
                  status=status,reasons=node['reasons']+([record['reason']] if record.get('reason') else []),
                  slurm_job_id=scheduler_id,accounting=accounting)
+        if record.get('adoption'):row['adoption']=record['adoption']
         measurements=directory/'measurements.json'
         if measurements.is_file():row['measurements']=read(measurements)
         life=directory/'lifecycle.json'

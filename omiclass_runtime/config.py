@@ -39,7 +39,7 @@ def load(path=None, overrides=None, environ=None):
     data = dict(version=1, roots={name: str(work / name) for name in ROOTS},
                 run_tag='biu_fresh_v1', retention='resume', source_root=str(source_root()),
                 commands={}, producer_ids={}, resources={}, runtime='local', images={},
-                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto', pool={})
+                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto', pool={}, recovery=None)
     from omiclass.utils.native import settings
     native = settings()
     if native:
@@ -75,6 +75,12 @@ def load(path=None, overrides=None, environ=None):
             raise ValueError('Configured root must be absolute: ' + key)
         data['roots'][key] = str(p.resolve())
     data['source_root'] = str(Path(data['source_root']).expanduser().resolve())
+    recovery=data.get('recovery')
+    if recovery is not None:
+        if (not isinstance(recovery,dict) or set(recovery)!={'manifest','sha256'} or
+                not Path(recovery['manifest']).is_absolute() or not isinstance(recovery['sha256'],str) or
+                len(recovery['sha256'])!=64 or any(c not in '0123456789abcdef' for c in recovery['sha256'])):
+            raise ValueError('Recovery requires an absolute manifest and a SHA-256 digest')
     tag = data['run_tag']
     if not tag or not tag.replace('_', '').replace('-', '').isalnum():
         raise ValueError('run_tag must contain letters, numbers, hyphens or underscores')
@@ -128,8 +134,20 @@ def activate(config):
                   OMICLASS_CACHE_ROOT=config['roots']['cache'],
                   OMICLASS_CHECKPOINT_ROOT=config['roots']['checkpoints'],
                   OMICLASS_SCRATCH_ROOT=config['roots']['scratch'])
+    recovery=config.get('recovery')
+    if recovery:
+        if set(recovery)!={'manifest','sha256'}:raise ValueError('Recovery requires manifest and sha256')
+        from .io import sha256,read
+        if sha256(recovery['manifest'])!=recovery['sha256']:raise ValueError('Stage adoption manifest checksum differs')
+        certificate=read(recovery['manifest'])
+        values.update(OMICLASS_STAGE_RECOVERY_MANIFEST=recovery['manifest'],
+                      OMICLASS_STAGE_RECOVERY_SHA256=recovery['sha256'])
+        if certificate.get('cache'):
+            values.update(OMICLASS_RECOVERY_MANIFEST=certificate['cache']['manifest'],
+                          OMICLASS_RECOVERY_SHA256=certificate['cache']['sha256'])
     if config.get('bert_python'):
         values['OMICLASS_BULKRNABERT_PYTHON'] = config['bert_python']
+        values['OMICLASS_BULKRNABERT_BASE_PYTHON'] = config['bert_python']
     if config.get('rscript'):
         values['OMICLASS_RSCRIPT'] = shutil.which(config['rscript']) or config['rscript']
     if config.get('r_library'):

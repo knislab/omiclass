@@ -19,6 +19,10 @@ from omiclass.train.selection import fold_selection_score
 from omiclass.train.execution import jobs, scope, worker_region, current_context, Store, scientific
 
 
+from omiclass.utils.resource_phase import phased
+
+
+@phased
 def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1, checkpoint_context=None):
     """Fit the entire base-selection procedure without each predicted row."""
     cv = require_stratified_cv(y, splits, seed, context="Stacking base OOF")
@@ -60,6 +64,7 @@ def stacking_oof(*, X, y, fit_bases, splits, seed, n_jobs=1, checkpoint_context=
     return Z, scopes
 
 
+@phased
 def train_oof_stacker(
     *,
     base_specs: List[Tuple[str, Callable[[], Any], Dict[str, Any]]],

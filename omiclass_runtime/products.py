@@ -100,6 +100,12 @@ def verify(manifest, expected, directory, expected_producer=None):
     directory=Path(directory).resolve()
     if manifest.get('status')!='complete' or manifest.get('request_id')!=identity(expected):
         raise ValueError('Incomplete or incompatible extraction product')
+    verify_files(manifest,directory,expected_producer)
+
+
+def verify_files(manifest,directory,expected_producer=None):
+    """Payload/producer checks shared with explicitly certified old stages."""
+    directory=Path(directory).resolve()
     if expected_producer and manifest['producer'].get('producer_id')!=expected_producer:
         raise ValueError('Extraction producer identity differs')
     for name,digest in manifest['files'].items():
@@ -107,12 +113,14 @@ def verify(manifest, expected, directory, expected_producer=None):
         if not p.is_relative_to(directory) or not p.is_file() or sha256(p)!=digest:
             raise ValueError('Extraction artifact missing/changed: '+name)
     for handle in manifest.get('dependencies',[]):
-        if sha256(handle['path'])!=handle['sha256']:
-            raise ValueError('Extraction transitive dependency changed')
+        from omiclass.utils.artifacts import verify_file
+        verify_file(handle['path'],handle['sha256'])
 
 
 def adapter(original, *, consumer=False, producer_id=None, index=None):
     def extract(counts,cfg,out,metadata=None,**options):
+        from .stage_adoption import normalization
+        adopted_normalization=normalization()
         from omiclass.foundation.extraction import Extraction
         from omiclass.foundation.io import load_frame,save_frame,write_json
         spec=request(counts,cfg,metadata,options);key=identity(spec)
@@ -120,9 +128,21 @@ def adapter(original, *, consumer=False, producer_id=None, index=None):
         if base is None:
             raise ValueError('Certified extraction requires a configured artifact root')
         directory=base/'frozen-products-v1'/key
+        lock_path=directory.with_suffix('.lock')
+        from .extraction_certificate import find
+        certificate=find(spec,base)
+        certified_spec=None
+        recovered=False
+        if certificate is None and os.environ.get('OMICLASS_RECOVERY_MANIFEST'):
+            from .recovery import extraction,assert_writable
+            assert_writable(base)
+            certificate=extraction(spec);recovered=certificate is not None
+        if certificate is not None:
+            certified_spec=read(certificate)['request']
+            directory=certificate.parent
         from .metrics import track_paths
         track_paths(directory)
-        with lock(directory.with_suffix('.lock')):
+        with lock(lock_path):
             document=directory/'product.json'
             reused=document.is_file()
             if not document.is_file():
@@ -132,7 +152,8 @@ def adapter(original, *, consumer=False, producer_id=None, index=None):
                 track_paths(pending)
                 pending.mkdir(parents=True,exist_ok=False)
                 start=time.monotonic()
-                with encoder_mode(cfg,spec['backend']),normalized_input(counts,cfg,metadata,options):
+                with encoder_mode(cfg,spec['backend']),normalized_input(counts,cfg,metadata,options,
+                        adopted_manifest=adopted_normalization):
                     result=original(counts,cfg,pending/'extraction',metadata,**options)
                 save_frame(pending/'features.npz',result.features)
                 atomic(pending/'metadata.json',result.metadata)
@@ -148,13 +169,22 @@ def adapter(original, *, consumer=False, producer_id=None, index=None):
                     elapsed_seconds=time.monotonic()-start,worker_metadata=result.metadata)
                 atomic(pending/'product.json',manifest)
                 os.replace(pending,directory)
+                from omiclass.utils.storage_events import notice
+                notice(*(directory/name for name in [*files,'product.json']))
             manifest=read(document)
-            verify(manifest,spec,directory,producer_id)
+            verify(manifest,certified_spec or spec,directory,producer_id)
             # A producer cannot silently reuse another locally installed runtime.
             if not consumer and not producer_id:
                 actual=runtime(spec['backend'])
-                if any(manifest['producer'].get(k)!=actual.get(k) for k in ('packages','python','r_packages','child_runtime','child_executable_sha256')):
+                def comparable(value,key):
+                    result=value.get(key)
+                    return sorted(result.values()) if recovered and key=='r_packages' and result is not None else result
+                if any(comparable(manifest['producer'],k)!=comparable(actual,k) for k in ('packages','python','r_packages','child_runtime','child_executable_sha256')):
                     raise ValueError('Existing extraction was made by another runtime; pin a producer ID/new run')
+            if recovered:
+                atomic(base/'recovery-products'/key/'recovery.json',dict(
+                    source=str(document),sha256=sha256(document),request=spec,
+                    recovery_manifest_sha256=os.environ['OMICLASS_RECOVERY_SHA256']))
             frame=load_frame(directory/'features.npz')
             if frame.index.tolist()!=manifest['samples'] or frame.columns.tolist()!=manifest['features']:
                 raise ValueError('Extraction sample/feature ordering changed')
@@ -240,19 +270,24 @@ def normalize(counts,cfg,metadata=None,**options):
 
 
 @contextmanager
-def normalized_input(counts,cfg,metadata,options):
+def normalized_input(counts,cfg,metadata,options, *, adopted_manifest=None):
     """Use a certified CPU preparation when supplied; local direct fits still work."""
     from omiclass.foundation import extraction
     from omiclass.foundation.io import load_frame,write_json
     spec=normalization_request(counts,cfg,metadata,options)
     directory=root('artifacts')/'normalized-products-v2'/identity(spec)
     document=directory/'product.json'
+    adopted=adopted_manifest
+    if adopted is not None:
+        document=adopted;directory=document.parent
     if not document.is_file():
         if os.environ.get('OMICLASS_REQUIRE_NORMALIZED'):
             raise ValueError('CPU normalization dependency is incomplete')
         yield
         return
-    manifest=read(document);verify(manifest,spec,directory,os.environ.get('OMICLASS_NORMALIZATION_PRODUCER_ID'))
+    manifest=read(document)
+    if adopted is not None:verify_files(manifest,directory,os.environ.get('OMICLASS_NORMALIZATION_PRODUCER_ID'))
+    else:verify(manifest,spec,directory,os.environ.get('OMICLASS_NORMALIZATION_PRODUCER_ID'))
     frame=load_frame(directory/'normalized.npz')
     original_continuous,original_correct=extraction.continuous_input,extraction.correct_input
     deps=[dict(path=str(directory/k),sha256=v) for k,v in manifest['files'].items()]

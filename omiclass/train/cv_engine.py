@@ -15,6 +15,7 @@ from sklearn.metrics import get_scorer
 from skopt import BayesSearchCV
 from omiclass.train.selection import fold_selection_score
 from omiclass.errors.errors import CVError
+from omiclass.utils.resource_phase import phased,owner
 from omiclass.train.execution import fit_search, fit_grid, jobs, serial_estimator, allocate_estimator, Store, scientific, scope, worker_region, current_context, inside_parallel
 
 
@@ -520,6 +521,7 @@ def fit_fold_model(
     return est
 
 
+@phased
 def calibrate_within_training(
     *,
     fitted_or_builder: Any,
@@ -540,6 +542,9 @@ def calibrate_within_training(
     inner = require_stratified_cv(ytr, int(cv), int(seed), context="Calibration")
     requested = max([int(v) for k, v in fitted_or_builder.get_params(deep=True).items()
                      if k.split('__')[-1] == 'n_jobs' and isinstance(v, int)] or [1])
+    if owner() and not inside_parallel():
+        import os
+        requested=int(os.environ['OMICLASS_POOL_MAX_CPUS'])
     capacity = jobs(requested)
     budget = min(capacity, inner.get_n_splits())
     if budget > 1 or inside_parallel():
@@ -553,6 +558,7 @@ def calibrate_within_training(
 
 # ---------- overall CV engine ----------
 
+@phased
 def nested_oof_cv(
     *,
     model_builder: Callable[[], Any],

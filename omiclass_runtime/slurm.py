@@ -23,6 +23,12 @@ def batches(graph):
     size=max(1,int(limits.get('array_size',1000)));concurrency=max(1,int(limits.get('array_concurrency',16)))
     buckets=[];pending={n['id']:n for n in graph['nodes'] if n['availability']!='blocked' and not n.get('consume_only')}
     done={n['id'] for n in graph['nodes'] if n.get('consume_only') and n['availability']!='blocked'}
+    if config.get('recovery'):
+        from .pool_queue import complete
+        from .provenance import runtime_identity
+        runtime=runtime_identity(config)
+        done.update(n['id'] for n in graph['nodes'] if complete(graph,n,runtime))
+        pending={key:node for key,node in pending.items() if key not in done}
     # Topological generations; retain exact dependencies for independent retries.
     while pending:
         ready=[n for n in pending.values() if set(n['dependencies'])<=done]
@@ -118,6 +124,8 @@ def prepare(graph,manifest,directory):
 
 
 def submit(graph,manifest,directory,*,execute=False,runner=None,retry_ids=None):
+    from .stage_adoption import guard
+    guard(graph,fresh=execute)
     config=graph['config'];limit=max(1,int(config.get('resources',{}).get('scheduler',{}).get('max_concurrent_jobs',32)))
     from uuid import uuid4
     directory=Path(directory)/('submission-'+uuid4().hex)

@@ -1,0 +1,194 @@
+{
+  "version": 1,
+  "source_root": "/home/ls/katzm/omiclass_project/omiclass",
+  "roots": {
+    "inputs": "/home/ls/katzm/omiclass_project/data/inputs",
+    "metadata": "/home/ls/katzm/omiclass_project/data/metadata",
+    "annotations": "/home/ls/katzm/omiclass_project/data/annotations",
+    "models": "/home/ls/katzm/omiclass_project/data/models",
+    "results": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/results",
+    "intermediates": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/intermediates",
+    "artifacts": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/artifacts",
+    "cache": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/cache",
+    "checkpoints": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/checkpoints",
+    "scratch": "/tmp/omiclass-katzm-cll-pool-v2-cpu512",
+    "logs": "/home/ls/katzm/omiclass_project/run-storage/cll-pool-v2-cpu512/logs"
+  },
+  "runtime": "local",
+  "images": {},
+  "commands": {
+    "python": "/home/ls/katzm/omiclass_project/envs/omiclass-native/bin/python"
+  },
+  "rscript": "/home/ls/katzm/omiclass_project/envs/omiclass-native/bin/Rscript",
+  "r_library": "/home/ls/katzm/omiclass_project/envs/omiclass-native/lib/R/library",
+  "bert_python": "/home/ls/katzm/omiclass_project/envs/omiclass-native/bin/python",
+  "run_tag": "cll_pool_v2_cpu512",
+  "retention": "resume",
+  "hardlinks": "auto",
+  "resources": {
+    "default": {
+      "cpus": 1,
+      "memory": "2G",
+      "time": "47:50:00",
+      "scratch_gib": 0.5,
+      "persistent_gib": 0.05
+    },
+    "workflows": {},
+    "stages": {
+      "prepare": {
+        "cpus": 2,
+        "memory": "8G",
+        "scratch_gib": 4,
+        "persistent_gib": 1,
+        "priority": 200
+      },
+      "normalize": {
+        "cpus": 2,
+        "memory": "12G",
+        "scratch_gib": 4,
+        "persistent_gib": 1,
+        "priority": 150
+      },
+      "predict-normalize": {
+        "cpus": 2,
+        "memory": "12G",
+        "scratch_gib": 4,
+        "persistent_gib": 1,
+        "priority": 150
+      },
+      "extract": {
+        "cpus": 4,
+        "memory": "24G",
+        "scratch_gib": 8,
+        "persistent_gib": 10
+      },
+      "predict-extract": {
+        "cpus": 4,
+        "memory": "24G",
+        "scratch_gib": 8,
+        "persistent_gib": 10
+      },
+      "classify": {
+        "cpus": 2,
+        "memory": "6G",
+        "scratch_gib": 2,
+        "persistent_gib": 0.5
+      }
+    },
+    "backends": {},
+    "classifiers": {
+      "omiclass": {
+        "cpus": 5,
+        "memory": "40G",
+        "scratch_gib": 2,
+        "persistent_gib": 3,
+        "max_concurrent": 8,
+        "priority": 100
+      },
+      "mlp": {
+        "cpus": 3,
+        "memory": "16G",
+        "scratch_gib": 2,
+        "persistent_gib": 0.5,
+        "max_concurrent": 2,
+        "priority": 50
+      },
+      "mlp_smote": {
+        "cpus": 3,
+        "memory": "16G",
+        "scratch_gib": 2,
+        "persistent_gib": 0.5,
+        "max_concurrent": 2,
+        "priority": 50
+      },
+      "svm": {
+        "cpus": 3,
+        "memory": "12G",
+        "scratch_gib": 1,
+        "persistent_gib": 0.5,
+        "max_concurrent": 2,
+        "priority": 30
+      },
+      "lr": {
+        "cpus": 3,
+        "memory": "6G",
+        "scratch_gib": 1,
+        "persistent_gib": 0.2,
+        "max_concurrent": 4,
+        "priority": 10
+      }
+    },
+    "configurations": {}
+  },
+  "pool": {
+    "poll_seconds": 2,
+    "sample_seconds": 5,
+    "storage_sample_seconds": 10,
+    "drain_seconds": 600,
+    "terminate_seconds": 120,
+    "max_attempts": 3,
+    "retry_delay_seconds": 30,
+    "idle_timeout_seconds": 120,
+    "storage": {
+      "budget_gib": 130,
+      "minimum_free_gib": 20
+    },
+    "pools": {
+      "cpu": {
+        "kind": "cpu",
+        "allocations": 1,
+        "allocation": {
+          "partition": "cpu512G-48h",
+          "account": "ug_knisbacher",
+          "qos": "normal",
+          "exclusive": true,
+          "memory": "0",
+          "time": "47:50:00",
+          "requeue": true
+        },
+        "limits": {
+          "scratch_gib": 48,
+          "minimum_scratch_free_gib": 4,
+          "ram_safety_fraction": 0.2,
+          "max_concurrent": 12
+        },
+        "budget": {
+          "max_requeues": 1,
+          "max_allocation_seconds": 344400
+        }
+      },
+      "gpu": {
+        "kind": "gpu",
+        "allocations": 1,
+        "allocation": {
+          "partition": "L4-12h",
+          "account": "ug_knisbacher",
+          "qos": "normal",
+          "cpus": 4,
+          "memory": "64G",
+          "gpus": 1,
+          "time": "11:50:00",
+          "requeue": true
+        },
+        "limits": {
+          "scratch_gib": 12,
+          "minimum_scratch_free_gib": 4,
+          "ram_safety_fraction": 0.2,
+          "max_concurrent": 1
+        },
+        "budget": {
+          "max_requeues": 2,
+          "max_allocation_seconds": 127800
+        }
+      }
+    },
+    "storage_reconcile_seconds": 300,
+    "checkpoint_quantum_seconds": 300,
+    "memory_pressure_seconds": 15,
+    "phase_lease_seconds": 30,
+    "fairness_seconds": 300,
+    "fairness_priority_step": 25,
+    "max_requeues": 2,
+    "max_allocation_seconds": 0
+  }
+}

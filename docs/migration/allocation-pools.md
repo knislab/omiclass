@@ -16,7 +16,7 @@ the named stage/backend mapping overrides its flat equivalent.
 
 | Resource fields | Meaning |
 |---|---|
-| `cpus`, `memory` | Per-worker reservations; unsuffixed memory is MiB, K/M/G/T suffixes are binary |
+| `cpus`, `memory` | Maximum CPU lease and initial RAM estimate; unsuffixed memory is MiB, K/M/G/T suffixes are binary |
 | `scratch_gib` | Per-worker scratch reservation; falls back to `scratch_minimum_gib` |
 | `persistent_gib` | Conservative additional persistent-space reservation while this worker runs |
 | `memory_margin` | Extra fractional reservation above `memory` |
@@ -35,7 +35,7 @@ changing execution environments requires revalidation.
 `pool` accepts these fields:
 
 - `pools`: arbitrary named pools with `kind` (`cpu`/`gpu`), `allocations`,
-  `allocation`, and optional `limits`.
+  `allocation`, and optional `limits` and `budget`.
 - `allocation`: Slurm `partition`, `account`, `qos`, `constraint`, `cpus`,
   `memory`, `gpus`, `gpu_type`, `time`, `exclusive`, `nice`, `requeue`. Each
   allocation has one node and one controller task. Omitting CPUs with
@@ -47,16 +47,27 @@ changing execution environments requires revalidation.
   weights and environments, which still consume filesystem/quota capacity.
 - `poll_seconds`, `sample_seconds`, `storage_sample_seconds`, `drain_seconds`,
   `terminate_seconds`, `max_attempts`, `retry_delay_seconds`,
-  `idle_timeout_seconds` (0 waits for outstanding prerequisites).
+  `idle_timeout_seconds` (default 120; 0 waits for outstanding prerequisites).
+- Phase 2 also accepts `checkpoint_quantum_seconds`, `memory_pressure_seconds`,
+  `storage_reconcile_seconds`, `phase_lease_seconds`, `fairness_seconds`,
+  `fairness_priority_step`, `max_requeues`, `max_allocation_seconds`.
+  See [Phase 2](phase2-execution.md) for semantics and validation evidence.
+- Per-pool `budget` can override `max_requeues` and `max_allocation_seconds`.
+  Zero cumulative seconds derives a finite cap from wall time and cycle count.
 
 Capacity detection uses CPU affinity, Slurm CPU/memory variables and ancestor
 cgroup memory limits, then applies configured caps and RAM safety margins.
-Workers receive disjoint CPU sets, capped native threads and the actual assigned
-GPU masks. CPU workers mask GPUs. RAM/scratch reservations are strict admission
-limits; sampled overruns trigger interruption. They are not separate kernel
-worker cgroups. Slurm's allocation cgroup remains the kernel resource limit.
+Workers start with one CPU and negotiate disjoint leases at quiescent CV,
+search, calibration and final-fit boundaries. CPU workers mask GPUs.
+RAM/scratch estimates guide admission; exceeding an initial estimate alone
+does not interrupt a healthy worker. Measured tree PSS (RSS fallback), cgroup
+headroom and whole-allocation safety margins govern pressure protection. These
+are not separate worker cgroups; Slurm retains the kernel resource limit.
 
-Persistent admission is serialized across allocations and reserves outstanding
+Persistent reconciliation runs outside admission in a background ledger, with
+batched publication hints, periodic full reconciliation and hardlink deduplication.
+Admission reads its small snapshot and live filesystem free space; snapshots
+explicitly identify accounting staleness. Persistent admission reserves outstanding
 workers' estimated output growth. Storage/free-space sampling stops admission
 and interrupts producers when limits are reached. These are safeguards, not a
 filesystem quota: fast writes between samples can exceed estimates. Maintain
@@ -74,14 +85,21 @@ one manifest; shared storage must support cross-node POSIX flock/atomic rename.
 
 GPU allocations exit once their matching GPU stages are complete, even while
 CPU consumers remain. Third-cohort extraction still waits for source fits;
-idle GPUs can wait for these CPU dependencies. An optional idle timeout releases
-them early; later explicit submission resumes outstanding work.
+idle GPUs exit after the configured idle timeout. Exhausted prerequisites and
+their dependants are closed independently of unrelated live CPU claims.
+`pool-submit --ready-only` defers pools with no ready work; explicit `pool-watch
+--execute` can perform bounded later submissions as CPU prerequisites complete.
+This requires site permission for a lightweight scheduler client, not a GPU
+held idle on a login node. Previewing either command allocates nothing.
 
 Prepared input projections are content addressed by source bytes, ordered
 sample columns and implementation, and shared as immutable managed CSVs.
 Each seed keeps its split/context. Normalization uses a v2 identity omitting
 only unused extraction RNG fields. Inputs, ordering, correction, assets and
-legacy options remain bound. Embedding identities keep their seed/view RNG;
+legacy options remain bound. Embedding identities keep their seed/view RNG by default. An explicit finite
+BulkFormer certificate can reuse identical, fully verified products for its
+witnessed seeds and exact extraction contract, separately for each pooling
+protocol. CellFM and BulkRNABert remain seed-specific;
 supervised transformations and fitted references remain training-specific.
 Existing v1 normalization products are untouched. Use a new run tag for this
 implementation revision.
@@ -94,11 +112,15 @@ Owned process sessions are stopped before scratch/reservations are released.
 SIGKILL/node failure can leave unpublished scratch; confirm that the allocation
 and descendants have ended before removing leftovers.
 
-Existing completed searches, folds, OOF blocks, final fits and predictions are
-reusable. Incomplete Bayesian searches, extraction groups and neural fits may
-repeat. No new optimizer/epoch continuation or changed scientific budget is
-introduced. Total work can span allocations, but a unit longer than the wall
-limit can still prevent progress. `--requeue` permits site-driven requeue; it
+Completed checkpoint formats/readers remain unchanged. Phase 2 adds pinned
+sklearn/skopt optimizer continuation with atomic two-generation optimizer state
+and a compact checksummed fold log. Ordered ask/tell proposals and committed
+fold scores resume exactly. An uncommitted estimator fit, extraction group or
+neural fit may repeat; an individual fit longer than usable allocation time
+still prevents completion. No epoch continuation or scientific budget change
+is introduced. An explicit, source-pinned legacy bridge checks original
+library identity and exact live scientific payloads; it never relabels old
+stage receipts or writes into a preserved archive. `--requeue` permits site-driven requeue; it
 does not automatically resubmit a timed-out job. Explicit resume resets
 exhausted unlocked failures and verifies completed work before reuse.
 
@@ -106,11 +128,12 @@ exhausted unlocked failures and verifies completed work before reuse.
 
 `pool-report` provides human summaries; `--json` includes every retained
 configuration/seed attempt and allocation capacities. Metrics include wall/CPU
-time and utilization, sampled worker-tree RSS/PSS, scratch/persistent peaks,
+time and utilization (including actual leased-core seconds), sampled worker-tree
+RSS/PSS and scratch peaks, allocation-wide persistent storage,
 GPU utilization/VRAM when available, product reuse, attempts and completion.
 CPU accounting includes reaped children. GPU utilization is device-scoped;
 VRAM is filtered to owned process IDs. Missing GPU metrics are null. Short
-peaks can fall between samples. Per-stage shared-product paths can overlap;
+peaks can fall between samples. Per-stage persistent attribution is unavailable rather than reported as zero;
 run-level persistent bytes deduplicate hardlink inodes across durable roots.
 Recommendations use observed peaks plus 25% and never edit profiles automatically.
 Reported concurrency candidates cover observed CPU/RAM/scratch/GPU capacity;
@@ -119,7 +142,12 @@ Cache-hit counts cover observed product reuse and retained checkpoint log events
 
 ## BIU CLL deployment
 
-[biu-cll-pool.example.json](biu-cll-pool.example.json) selects resources only.
+The original [v1 example](biu-cll-pool.example.json) remains for provenance.
+Use the separate [Phase 2 CPU192](biu-cll-pool-phase2-cpu192.example.json) or
+[CPU512](biu-cll-pool-phase2-cpu512.example.json) example for new runs. Their
+resource values are estimates requiring BIU validation. The commands below
+describe the original deployment; follow the [Phase 2 procedure](phase2-execution.md)
+for a new deployment. No scientific configuration changes are included.
 The planner selection below retains CLL internal's five seeds and **705 nodes**:
 5 prepare, 25 normalize, 25 extract, 540 classify, 110 compare. These comprise
 680 CPU and 25 GPU nodes, all statically eligible.

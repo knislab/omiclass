@@ -11,6 +11,51 @@ import sys
 import sysconfig
 
 
+def worker_command(worker, arguments, configured=None, environ=None):
+    """Bind every Python bootstrap to an explicit interpreter, never its shebang.
+
+    Keep lexical venv paths: resolving a Python symlink loses pyvenv.cfg. Legacy
+    Python bootstrap scripts remain supported, but execute under that binding.
+    """
+    from omiclass.utils.native import bert_python
+    env = os.environ if environ is None else environ
+    override = env.get('OMICLASS_BULKRNABERT_PYTHON') or str(configured or bert_python())
+    def bootstrap(value):
+        return Path(value).suffix=='.py' or Path(value).name=='omiclass-bulkrnabert-python'
+    script = bootstrap(override)
+    selected = env.get('OMICLASS_BULKRNABERT_BASE_PYTHON') or (
+        configured if script and configured and not bootstrap(configured) else override)
+    if bootstrap(selected):
+        # The public console wrapper remains a valid configured executable.
+        # Bind to its sibling Python where present, never its env shebang.
+        sibling=Path(selected).expanduser().absolute().with_name('python')
+        fallback=configured if configured and not bootstrap(configured) else bert_python()
+        selected=sibling if sibling.is_file() else fallback if not bootstrap(fallback) else sys.executable
+    python = Path(selected).expanduser().absolute()
+    if not python.is_file() or not os.access(python, os.X_OK):
+        raise ValueError('Configured BulkRNABert interpreter is unavailable: ' + str(python))
+    if script:
+        return [str(python), '-B', str(Path(override).expanduser().absolute()),
+                '-B', str(worker), *map(str, arguments)]
+    return [str(python), '-I', '-B', str(worker), *map(str, arguments)]
+
+
+def runtime_report(jax):
+    """Actual child origins/device evidence, without relying on outer preflight."""
+    import importlib
+    import importlib.metadata
+    packages = {}
+    for name, distribution in [('jax', 'jax'), ('jaxlib', 'jaxlib'), ('haiku', 'dm-haiku'),
+                               ('numpy', 'numpy'), ('pydantic', 'pydantic'), ('joblib', 'joblib')]:
+        module = importlib.import_module(name)
+        packages[name] = dict(path=getattr(module, '__file__', None),
+                              version=importlib.metadata.version(distribution))
+    return dict(executable=sys.executable, prefix=sys.prefix, base_prefix=sys.base_prefix,
+                configured_python=os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON'),
+                packages=packages, devices=[dict(id=getattr(d,'id',i), platform=getattr(d,'platform',None),
+                    kind=getattr(d, 'device_kind', str(d))) for i,d in enumerate(jax.devices())])
+
+
 def prepare_cuda_libraries(device):
     """Bind JAX's pinned pip CUDA libraries before the dynamic loader starts.
 
@@ -119,7 +164,7 @@ def cli():
     worker = Path(__file__).with_name('bulkrnabert_worker.py')
     if not args or Path(args[0]).resolve() != worker.resolve():
         raise ValueError('This command accepts only the Omiclass BulkRNABert worker')
-    python = bert_python()
+    python = Path(os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON',str(bert_python()))).absolute()
     if python != Path(sys.executable).absolute():
         os.execv(str(python), [str(python), '-B', str(worker), *args[1:]])
     sys.argv = [str(worker), *args[1:]]

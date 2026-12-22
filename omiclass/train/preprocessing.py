@@ -90,7 +90,10 @@ class TrainingPreprocessor(BaseEstimator, TransformerMixin):
         if not store.enabled:
             return self._fit_uncached(X, y)
         with scope(stage='preprocessing', samples=len(X), de=bool(self.de)):
-            state = store.compute((scientific(self, X.index), X, y), calculate)
+            def historical():
+                from omiclass_runtime.recovery import scientific as old_scientific
+                return (old_scientific(self,X.index),X,y)
+            state = store.compute((scientific(self, X.index), X, y), calculate,legacy=historical)
         self.__dict__.update(state)
         return self
 

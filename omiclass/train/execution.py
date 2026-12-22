@@ -277,7 +277,7 @@ class Store:
         from omiclass.utils.memory_cache import memory_cache
         return self.root is not None or memory_cache.limit > 0
 
-    def compute(self, payload, calculate):
+    def compute(self, payload, calculate, *, legacy=None):
         if not self.enabled:
             return calculate()
         try:
@@ -287,6 +287,11 @@ class Store:
                 raise  # Preserve explicit persistent-cache error behavior.
             emit('cache_bypass', cache=self.namespace, reason='unhashable_input')
             return calculate()
+        if (self.root is not None and os.environ.get('OMICLASS_RECOVERY_MANIFEST')
+                and not (self.root/key/'complete.json').is_file()):
+            from omiclass_runtime.recovery import lookup
+            recovered=lookup(self.namespace,legacy if legacy is not None else (payload,),key,self.root)
+            if recovered is not None:return recovered
         return self.obtain(key, calculate)
 
     def obtain(self, key, calculate):
@@ -354,7 +359,12 @@ class Store:
                     durable_dump(value, temporary)
                 checksum = digest(temporary)
                 os.replace(temporary, payload)
+                from omiclass.utils.storage_events import notice
+                notice(payload)
                 atomic_json(manifest, dict(sha256=checksum, source=source_identity()))
+                if self.namespace == 'searches':
+                    from omiclass.train.search_journal import cleanup
+                    cleanup(directory)
             finally:
                 if temporary.exists():
                     temporary.unlink()
@@ -407,6 +417,8 @@ def atomic_json(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
+    from omiclass.utils.storage_events import notice
+    notice(path)
 
 
 def fit_transform_state(estimator, X, y, namespace, calculate):
@@ -439,6 +451,10 @@ def fit_preliminary_search(search, X, y, **kwargs):
     return _fit_search(search, X, y, kwargs, canonical=canonical, kind='preliminary')
 
 
+from omiclass.utils.resource_phase import phased
+
+
+@phased
 def _fit_search(search, X, y, kwargs, canonical=None, kind='main'):
     """Resume completed searches without changing adaptive proposal ordering."""
     from omiclass.train.data_identity import snapshot
@@ -452,7 +468,9 @@ def _fit_search(search, X, y, kwargs, canonical=None, kind='main'):
             and isinstance(search.scoring, str)):
         X = snapshot(X)
     splits = search.cv if isinstance(search.cv, list) else list(search.cv.split(X, y))
-    capacity = jobs(search.n_jobs or 1)
+    from omiclass.utils.resource_phase import owner
+    capacity = jobs(int(os.environ['OMICLASS_POOL_MAX_CPUS']) if owner() and not inside_parallel()
+                    else search.n_jobs or 1)
     budget = min(capacity, len(splits))
     search.n_jobs = budget
     if budget > 1 or inside_parallel():
@@ -476,17 +494,22 @@ def _fit_search(search, X, y, kwargs, canonical=None, kind='main'):
             rng = getattr(result, 'random_state', None)
             if optimizer_rng[0] is not rng or completed <= 0:
                 completed = len(result.x_iters)
+            completed = getattr(search, '_omiclass_trial_batch', completed)
             optimizer_rng[0] = rng
             total_iterations[0] += completed
             record('bayesian_trials_completed', count=completed)
             record('bayesian_fold_evaluations_completed', count=completed * len(splits))
             iteration[0] = len(result.x_iters)
-            emit('bayesian_iteration', iteration=iteration[0], total=getattr(search, 'n_iter', None),
+            emit('bayesian_iteration', iteration=iteration[0], completed_trials=completed,total=getattr(search, 'n_iter', None),
                  objective=result.func_vals[-1], parameters=result.x_iters[-1])
             if progress_path is not None:
                 atomic_json(progress_path, dict(iteration=min(iteration[0] + 1, search.n_iter), total=search.n_iter))
         from joblib import parallel_config
-        with parallel_config(backend='loky', inner_max_num_threads=1):
+        from omiclass.train.search_journal import resumable
+        progress_root = Store('searches', checkpoint=True).root if reusable else None
+        progress_key = key_for(payload) if progress_root is not None else None
+        with resumable(search, progress_root / progress_key if progress_root is not None else None,
+                       progress_key, splits), parallel_config(backend='loky', inner_max_num_threads=1):
             search.fit(X, y, callback=callback, **kwargs)
         # cv_results_ retains the ordered proposals, parameters, fold scores,
         # timings and ranks. The completed optimizer's GP models have no reader
@@ -515,12 +538,16 @@ def _fit_search(search, X, y, kwargs, canonical=None, kind='main'):
                          and search.estimator.preprocessor is not None
                          and type(search.estimator.preprocessor) is not TrainingPreprocessor))
     with scope(stage='bayesian_search', iterations=search.n_iter, inner_folds=len(splits)):
-        state = Store('searches', checkpoint=True).compute(payload, calculate) if reusable else calculate()
+        def historical():
+            from omiclass_runtime.recovery import scientific as old_scientific
+            return ((old_scientific(search.estimator,X.index),*payload[1:]),)
+        state = Store('searches', checkpoint=True).compute(payload, calculate,legacy=historical) if reusable else calculate()
     for name, value in state.items():
         setattr(search, '_optim_results' if name == 'optimizer_results_' else name, value)
     return search
 
 
+@phased
 def fit_grid(search, X, y, **kwargs):
     """Use sklearn's existing grid parallelism under the same task allocation."""
     from sklearn.model_selection import check_cv

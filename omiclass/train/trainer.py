@@ -28,6 +28,7 @@ from omiclass.errors.faild_model import _failed_row
 from sklearn.pipeline import Pipeline as SkPipeline
 from omiclass.features.bulkformer_reduction import build_embedding_representation
 from omiclass.features.embedding_backend import embedding_backend, embedding_config, embedding_enabled
+from omiclass.utils.resource_phase import phased
 from .cv_engine import _bulkformer_representation_from_model
 from omiclass.utils.surface_markers import apply_surface_marker_filter_with_min
 try:
@@ -319,7 +320,13 @@ class Trainer:
         }
         return merged
 
+    @phased
     def _final_fit_with_kwargs(self, est, X, y, fit_kwargs: dict | None = None):
+        from omiclass.utils.resource_phase import owner
+        if owner():
+            import os
+            from omiclass.train.execution import allocate_estimator
+            allocate_estimator(est,jobs(int(os.environ['OMICLASS_POOL_MAX_CPUS'])))
         if fit_kwargs:
             est.fit(X, y, **fit_kwargs)
         else:
@@ -1014,7 +1021,10 @@ class Trainer:
                         stacking_scope=json.loads(stacking_scope.read_text())
                         if key == 'stacked_ensemble' and stacking_scope.exists() else None)
         with scope(stage='candidate', candidate=key):
-            result = Store('candidates', checkpoint=True).compute(payload, run)
+            def historical():
+                from omiclass_runtime.recovery import scientific as old_scientific
+                return ((key,old_scientific(self.cfg),X,y,old_scientific(self.preprocessor,X.index)),)
+            result = Store('candidates', checkpoint=True).compute(payload, run,legacy=historical)
         if computed[0]:
             return result['row'], self.artifacts_dir / filename
         self.cv_results[key] = result['cv']

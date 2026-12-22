@@ -21,9 +21,18 @@ _verified_files = {}
 
 def verify_file(path, expected):
     """Hash once per immutable file version in a process, recheck stat on use."""
+    path=resolved_path(path)
     actual=cached_checksum(path)
     if actual!=expected:
         raise ValueError('Immutable artifact checksum changed: '+str(path))
+    return path
+
+
+def resolved_path(path):
+    if os.environ.get('OMICLASS_RECOVERY_MANIFEST'):
+        from omiclass_runtime.recovery import resolve_artifact
+        return resolve_artifact(path)
+    return Path(path)
 
 
 def cached_checksum(path):
@@ -105,6 +114,8 @@ def atomic_json(path, value):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
+        from omiclass.utils.storage_events import notice
+        notice(path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -125,6 +136,8 @@ def put(value, namespace='objects', root=None, pin=True):
             else:
                 os.chmod(temporary, 0o444)
                 os.replace(temporary, path)
+                from omiclass.utils.storage_events import notice
+                notice(path)
         handle = dict(format='omiclass-artifact-v1', path=str(path), sha256=sha,
                       bytes=path.stat().st_size)
         if pin:
@@ -137,17 +150,18 @@ def put(value, namespace='objects', root=None, pin=True):
 def get(handle, mmap=False, pin=True):
     if handle.get('format') != 'omiclass-artifact-v1':
         raise ValueError('Unsupported immutable artifact handle')
-    path = Path(handle['path'])
+    path = resolved_path(handle['path'])
     if not path.is_file():
         raise ValueError('Immutable artifact missing or changed: ' + str(path))
     verify_file(path,handle['sha256'])
     if pin:
-        record_handle(handle)
+        record_handle(dict(handle,path=str(path)))
     return joblib.load(path, mmap_mode='r' if mmap else None)
 
 
 def record_handle(handle):
     """Per-new-job reachability journal; no global inventory or legacy writes."""
+    handle=dict(handle,path=str(resolved_path(handle['path'])))
     name = _pin_destination.get() or os.environ.get('OMICLASS_ARTIFACT_PIN_FILE')
     if name:
         signature=(name,handle['path'],handle['sha256'])
@@ -226,6 +240,8 @@ def durable_dump(value, path, final=False):
         joblib.dump(compact_model(value), temporary, protocol=5)
         with temporary.open('rb') as stream:os.fsync(stream.fileno())
         os.replace(temporary,path)
+        from omiclass.utils.storage_events import notice
+        notice(path)
         return [str(path)]
     finally:
         temporary.unlink(missing_ok=True)

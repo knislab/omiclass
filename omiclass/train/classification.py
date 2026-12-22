@@ -35,7 +35,11 @@ class ArticleMLPClassifier(ClassifierMixin, BaseEstimator):
         cfg.bulkformer.reduction.random_state = cfg.runtime.random_state
         labels = pd.Series(np.searchsorted(self.classes_, np.asarray(y)), index=X.index)
         names = list(map(str, self.classes_))
-        root = Path(self.work_dir) if self.work_dir is not None else None
+        import os
+        # Matrices exchanged with the unchanged article head are transient;
+        # fitted state is loaded before this private local directory is removed.
+        scratch=os.environ.get('OMICLASS_SCRATCH_ROOT')
+        root = Path(scratch or self.work_dir) if scratch or self.work_dir is not None else None
         if root is not None:
             root.mkdir(parents=True, exist_ok=True)
         # Existing head IO/training is reused; only its portable fitted state is

@@ -6,7 +6,11 @@ from .profiles import bytes_value, seconds
 
 DEFAULTS = dict(poll_seconds=2, sample_seconds=5, storage_sample_seconds=30,
                 drain_seconds=600, terminate_seconds=60, max_attempts=3,
-                retry_delay_seconds=30, idle_timeout_seconds=0)
+                retry_delay_seconds=30, idle_timeout_seconds=120,
+                checkpoint_quantum_seconds=300, memory_pressure_seconds=15,
+                storage_reconcile_seconds=300, phase_lease_seconds=30,
+                fairness_seconds=300, fairness_priority_step=25,
+                max_requeues=2, max_allocation_seconds=0)
 
 
 def settings(config):
@@ -20,8 +24,9 @@ def validate(value):
         number = float(value.get(name, default))
         if not math.isfinite(number) or number < 0 or (name in {'poll_seconds', 'sample_seconds', 'max_attempts'} and number <= 0):
             raise ValueError('Invalid pool setting: ' + name)
-    if not isinstance(value.get('max_attempts',DEFAULTS['max_attempts']),int):
-        raise ValueError('max_attempts must be an integer')
+    for key in ('max_attempts','max_requeues'):
+        if not isinstance(value.get(key,DEFAULTS[key]),int):
+            raise ValueError(key+' must be an integer')
     storage = value.get('storage', {})
     if set(storage) - {'budget_gib', 'minimum_free_gib'}:
         raise ValueError('Unknown persistent storage limits')
@@ -34,8 +39,14 @@ def validate(value):
     for name, pool in pools.items():
         if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
             raise ValueError('Invalid allocation pool name')
-        if set(pool) - {'kind', 'allocations', 'allocation', 'limits'} or pool.get('kind') not in {'cpu', 'gpu'}:
+        if set(pool) - {'kind', 'allocations', 'allocation', 'limits','budget'} or pool.get('kind') not in {'cpu', 'gpu'}:
             raise ValueError('Unknown pool fields or invalid kind: ' + name)
+        budget=pool.get('budget',{})
+        if set(budget)-{'max_requeues','max_allocation_seconds'}:
+            raise ValueError('Unknown allocation budget fields')
+        for key,number in budget.items():
+            if not math.isfinite(float(number)) or float(number)<0 or (key=='max_requeues' and not isinstance(number,int)):
+                raise ValueError('Invalid allocation budget: '+key)
         if not isinstance(pool.get('allocations', 1), int) or pool.get('allocations', 1) <= 0:
             raise ValueError('Allocation count must be positive')
         allocation = pool.get('allocation', {})

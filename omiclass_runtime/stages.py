@@ -51,7 +51,8 @@ def allocation(config,node,directory):
     from .resources import cpu_limit
     from .slurm import profile as resource_profile
     profile=resource_profile(config,node)
-    cpus=cpu_limit(profile.get('cpus',1))
+    cpus=(int(os.environ['OMICLASS_POOL_MAX_CPUS']) if os.environ.get('OMICLASS_PHASE_DIRECTORY')
+          else cpu_limit(profile.get('cpus',1)))
     from omiclass.utils.scratch import validate_root
     scratch_parent=os.environ.get('OMICLASS_POOL_SCRATCH',config['roots']['scratch'])
     validate_root(scratch_parent)
@@ -80,7 +81,10 @@ def allocation(config,node,directory):
     if node['stage'] not in ('extract','predict-extract') or not node.get('requires_gpu'):
         values['CUDA_VISIBLE_DEVICES']=''
     values['OMICLASS_ALLOCATION_FILE']=str(scratch/'allocation.json')
-    atomic(scratch/'allocation.json',dict(jobs=cpus))
+    atomic(scratch/'allocation.json',dict(jobs=len(os.sched_getaffinity(0)) if os.environ.get('OMICLASS_PHASE_DIRECTORY') else cpus))
+    if os.environ.get('OMICLASS_PHASE_DIRECTORY'):
+        atomic(Path(os.environ['OMICLASS_PHASE_DIRECTORY'])/'phase-context.json',
+               dict(allocation_file=str(scratch/'allocation.json')))
     old={k:os.environ.get(k) for k in values};os.environ.update(values);tempfile.tempdir=None
     started=time.monotonic();before=resource.getrusage(resource.RUSAGE_SELF)
     before_children=resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -128,6 +132,11 @@ def resolve_job(plan,descriptor):
 
 
 def prepared(plan):
+    from .stage_adoption import prepared as adopted_preparation
+    adopted=adopted_preparation(plan,materialize=True)
+    if adopted is not None:
+        from _shared.inputs import source_identities
+        return source_identities(plan),adopted
     from _shared.inputs import source_identities,prepare_shared
     sources=source_identities(plan)
     missing=[p for p,v in sources.items() if v.get('absent')]
@@ -136,6 +145,8 @@ def prepared(plan):
 
 
 def encoder_input(plan,job):
+    from .stage_adoption import rebind_job
+    job=rebind_job(plan,job)
     from _shared.catalogue import validate_schema
     from omiclass.foundation.runner import _resolve_paths,_metadata,_split
     from omiclass.foundation import extraction
@@ -158,6 +169,8 @@ def _classify(config,node,plan,job,directory,cpus):
     from .provenance import source_inventory
     from .products import installed
     sources,context=prepared(plan)
+    from .stage_adoption import rebind_job
+    job=rebind_job(plan,job)
     fingerprint=identity(dict(plan=plan['identity'],job=job,sources=sources,
                               implementation=source_identity(),
                               orchestration=identity(source_inventory(config['source_root'])),
@@ -244,13 +257,18 @@ def execute(config,node,directory,cpus):
         from model_runner import comparisons
         from _shared.verification import verify_receipt
         jobs=[j for j in plan['jobs'] if j['id'] in node['configuration_ids']]
-        completed=[]
+        completed=[];adopted_receipts={}
+        from .stage_adoption import classification,resolver
         for j in jobs:
+            adopted=classification(plan,j)
+            if adopted is not None:
+                completed.append(j['id']);adopted_receipts[j['id']]=adopted['receipt'];continue
             path=Path(plan['seed_root'])/j['lane']/j['id']/'state.json'
             if path.is_file():
                 receipt=read(path)
                 if verify_receipt(receipt,receipt.get('fingerprint'))[0]:completed.append(j['id'])
-        result=comparisons(dict(plan,jobs=jobs),node['lane'],set(completed))[node['key']]
+        result=comparisons(dict(plan,jobs=jobs),node['lane'],set(completed),
+                           receipt_paths=adopted_receipts,resolve=resolver().resolve if resolver() else None)[node['key']]
         if result['status']!='complete':raise ValueError('Comparison requires all original classifier families')
         return result
     job=resolve_job(plan,node['job'])
@@ -297,6 +315,11 @@ def run_node(graph,node_id,*,allow_blocked=False):
         from .provenance import source_inventory,runtime_identity
         if graph.get('source_manifest') and source_inventory(config['source_root'])!=graph['source_manifest']:
             raise ValueError('Runtime source changed since planning; generate a new plan from the intended revision')
+        if config.get('recovery'):
+            from .stage_adoption import guard,record as adopted_record
+            guard(graph,inputs_only=True)
+            adopted=adopted_record(graph,node)
+            if adopted is not None:return adopted
         if node.get('consume_only'):
             from .status import verify_result
             state=node_directory(config,node)/'state.json'
@@ -318,7 +341,10 @@ def run_node(graph,node_id,*,allow_blocked=False):
                 for dependency in node['dependencies']:
                     parent=next(n for n in graph['nodes'] if n['id']==dependency)
                     state=node_directory(config,parent)/'state.json'
-                    if not state.is_file() or read(state).get('status')!='complete':
+                    from .pool_queue import complete
+                    dependency_complete=(complete(graph,parent) if config.get('recovery') else
+                                         state.is_file() and read(state).get('status')=='complete')
+                    if not dependency_complete:
                         atomic(directory/'state.json',dict(version=1,node=node['id'],status='blocked',
                             reason='Unfinished upstream dependency: '+dependency,graph_identity=graph['identity']))
                         raise ValueError('Unfinished upstream dependency: '+dependency)
@@ -334,7 +360,8 @@ def run_node(graph,node_id,*,allow_blocked=False):
                 atomic(state,record)
                 try:
                     with allocation(config,node,directory) as (cpus,scratch,logs),handling():
-                        result=execute(config,node,directory,cpus)
+                        from .stage_adoption import executing
+                        with executing(node):result=execute(config,node,directory,cpus)
                     record.update(status='complete',finished_at=time.time(),result=result)
                 except BaseException as exc:
                     record.update(status='interrupted' if isinstance(exc,InterruptedRun) else 'failed',

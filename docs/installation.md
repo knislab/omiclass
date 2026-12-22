@@ -307,3 +307,21 @@ and the benchmark source checkout.
 
 [Historical installation evidence](installation-history.md) describes the older
 core-only Python 3.9 investigation; it is not the current installation recipe.
+
+Phase 2 adds no dependencies or laboratory environment discovery. The same
+locked native installer includes incremental seeded Bayesian-search recovery
+when a persistent checkpoint root is configured. Ordinary API/CLI use retains
+bounded process-local caching; allocation pools remain optional. See the
+[execution and recovery guide](migration/phase2-execution.md) for version gates,
+checkpoint granularity, private CPU leases, spend limits and BIU examples.
+Use a separate new prefix for validation when an existing installation must
+remain unchanged. A framework-only refresh with `--resume --refresh-framework`
+is available after review and does not reinstall the dependency environment.
+The [Phase 2 validation record](migration/phase2-validation.md) includes the
+completed four-protocol NVIDIA A2 validation and direct historical-reference
+comparisons, including the corrected BulkRNABert reference from December 15.
+
+Verified reuse of an existing experiment, without rewriting historical receipts,
+is documented in [stage recovery](migration/stage-recovery.md). Recovery is an
+explicit offline preparation step after a framework refresh; it requires the
+original source, locked dependencies, inputs and retained artifacts.

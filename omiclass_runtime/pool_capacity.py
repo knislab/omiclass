@@ -54,7 +54,8 @@ def memory_bounds():
 
 def detect(pool, scratch):
     cpus = sorted(os.sched_getaffinity(0))
-    allocated = os.environ.get('SLURM_CPUS_PER_TASK') or os.environ.get('SLURM_CPUS_ON_NODE')
+    allocated = (os.environ.get('SLURM_CPUS_ON_NODE') if pool.get('allocation', {}).get('exclusive')
+                 else os.environ.get('SLURM_CPUS_PER_TASK')) or os.environ.get('SLURM_CPUS_ON_NODE')
     if allocated and allocated.isdigit():
         cpus = cpus[:int(allocated)]
     limits = pool.get('limits', {})
@@ -64,7 +65,10 @@ def detect(pool, scratch):
         memory = min(memory, bytes_value(limits['memory']))
     memory = int(memory * (1 - float(limits.get('ram_safety_fraction', .2))))
     free = shutil.disk_usage(scratch).free
-    scratch_bytes = min(free, int(float(limits.get('scratch_gib', free / GIB)) * GIB))
+    # Reserve the configured free-space margin before admitting concurrent
+    # workers; a per-worker free-space check alone can promise the margin twice.
+    scratch_free = max(0, free - int(float(limits.get('minimum_scratch_free_gib', 0)) * GIB))
+    scratch_bytes = min(scratch_free, int(float(limits.get('scratch_gib', free / GIB)) * GIB))
     devices = [d.strip() for d in os.environ.get('CUDA_VISIBLE_DEVICES', '').split(',')
                if d.strip() and d.strip() not in {'-1', 'NoDevFiles'}] if pool['kind'] == 'gpu' else []
     return dict(cpus=cpus, memory=memory, available_memory=available,
@@ -79,11 +83,18 @@ def usage(pid, gpu_devices=()):
         try:
             stat = Path(f'/proc/{child}/stat').read_text().rsplit(')', 1)[1].split()
             ticks += sum(int(stat[i]) for i in (11, 12, 13, 14))
-            for line in Path(f'/proc/{child}/smaps_rollup').read_text().splitlines():
-                if line.startswith('Rss:'):
-                    rss += int(line.split()[1]) * 1024
+            try:
+                lines = Path(f'/proc/{child}/smaps_rollup').read_text().splitlines()
+            except OSError:
+                lines = Path(f'/proc/{child}/status').read_text().splitlines()
+            child_rss = child_pss = 0
+            for line in lines:
+                if line.startswith(('Rss:', 'VmRSS:')):
+                    child_rss = int(line.split()[1]) * 1024
                 elif line.startswith('Pss:'):
-                    pss += int(line.split()[1]) * 1024
+                    child_pss = int(line.split()[1]) * 1024
+            rss += child_rss
+            pss += child_pss or child_rss
         except (OSError, ValueError, IndexError):
             errors += 1
     result = dict(rss_bytes=rss, pss_bytes=pss,

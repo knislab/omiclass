@@ -33,6 +33,8 @@ def atomic(path, value):
             json.dump(value, f, sort_keys=True, allow_nan=False, indent=2)
             f.write('\n'); f.flush(); os.fsync(f.fileno())
         os.replace(temp, path)
+        from omiclass.utils.storage_events import notice
+        notice(path)
         fd = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(fd)

@@ -44,6 +44,11 @@ def execution_identity(graph):
     return identity(dict(nodes=graph['nodes'], source=graph.get('source_manifest', {})))
 
 
+def allocation_name(graph,pool):
+    """Stable scheduler tag, including submissions whose response was lost."""
+    return 'omiclass-'+execution_identity(graph)[:12]+'-'+pool
+
+
 def cancel_path(graph):
     return directory(graph) / ('cancel-' + execution_identity(graph) + '.json')
 
@@ -73,6 +78,9 @@ def measure_paths(paths):
 
 
 def complete(graph, node, runtime=None):
+    if graph['config'].get('recovery'):
+        from .stage_adoption import record
+        if record(graph,node) is not None:return True
     from .status import verify_result
     path = node_directory(graph['config'], node) / 'state.json'
     if not path.is_file():
@@ -110,13 +118,26 @@ class Queue:
         self.graph = graph; self.config = graph['config']; self.root = directory(graph)
         self.root.mkdir(parents=True, exist_ok=True)
         (self.root / 'claims').mkdir(exist_ok=True)
+        # A compact index of possibly live owners replaces O(all historic
+        # attempts) directory/lock walks on every admission and phase change.
+        # It is only a hint: inherited flock descriptors remain authoritative.
+        with lock(self.root/'admission.lock'):
+            if not (self.root/'live-index.json').exists():
+                rows={}
+                for path in (self.root/'claims').glob('*.json'):
+                    row=read(path)
+                    if row.get('status') in {'running','claimed'}:rows[row['node']]=path.stem
+                atomic(self.root/'live-index.json',rows)
 
     def path(self, node):
         return self.root / 'claims' / identity(node['id'])
 
     def live(self):
         rows = []
-        for path in (self.root / 'claims').glob('*.json'):
+        for stem in read(self.root/'live-index.json').values():
+            if len(stem)!=64 or any(c not in '0123456789abcdef' for c in stem):
+                raise ValueError('Invalid live-claim index')
+            path=self.root/'claims'/(stem+'.json')
             stream = try_lock(path.with_suffix('.lock'))
             if stream is None:
                 try:
@@ -127,20 +148,27 @@ class Queue:
                 stream.close()
         return rows
 
+    def register(self,node):
+        """Caller holds admission.lock; publish before starting the worker."""
+        path=self.root/'live-index.json';rows=read(path)
+        rows[node['id']]=self.path(node).name;atomic(path,rows)
+
     def storage(self, force=False):
         path = self.root / 'storage.json'
         previous = read(path) if path.is_file() else {}
-        interval = settings(self.config)['storage_sample_seconds']
-        if force or time.time() - previous.get('measured_at', 0) >= interval:
+        # Reconciliation is explicit/background, never an admission-time walk.
+        if force:
             current = measure_paths([self.config['roots'][k] for k in DURABLE])
             current.update(measured_at=time.time(), peak_allocated_bytes=max(
                 current['allocated_bytes'], previous.get('peak_allocated_bytes', 0)))
             atomic(path, current)
             return current
-        return previous
+        return previous or dict(version=2,allocated_bytes=0,files=0,measured_at=0,
+                                reconciled_at=0,initializing=True)
 
     def storage_room(self, live, required=0, force=False):
         current = self.storage(force)
+        if current.get('initializing'):return False,'storage_initializing',current
         limits = settings(self.config).get('storage', {})
         outstanding = sum(row.get('reservation', {}).get('persistent', 0) for row in live)
         budget = float(limits.get('budget_gib', 0)) * GIB
@@ -155,13 +183,15 @@ class Queue:
         return True, None, current
 
     def finish(self, node, journal, status, metrics):
-        path = self.path(node).with_suffix('.json')
-        record = read(path)
-        record.update(status=status, finished_at=time.time(), metrics=metrics)
-        if status == 'failed':
-            record['failures'] = record.get('failures', 0) + 1
-        atomic(path, record)
-        atomic(self.root/'attempts'/identity(node['id'])/(str(record['attempt'])+'.json'), record)
+        with lock(self.root/'admission.lock'):
+            path = self.path(node).with_suffix('.json')
+            record = read(path)
+            record.update(status=status, finished_at=time.time(), metrics=metrics)
+            if status == 'failed':
+                record['failures'] = record.get('failures', 0) + 1
+            atomic(path, record)
+            atomic(self.root/'attempts'/identity(node['id'])/(str(record['attempt'])+'.json'), record)
+            index=self.root/'live-index.json';rows=read(index);rows.pop(node['id'],None);atomic(index,rows)
         journal.close()
 
     def reset_failures(self):

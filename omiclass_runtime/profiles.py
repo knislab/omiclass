@@ -55,6 +55,12 @@ def classifier(node):
 def profile(config, node):
     resources = config.get('resources', {})
     result = dict(cpus=1, memory='4G', time='01:00:00')
+    if config.get('pool') and node['stage'] in ('classify','core'):
+        # Estimates, not hard ceilings. Explicit profiles always win. Cohort
+        # shapes can be supplied by callers without changing a scientific DAG.
+        import os
+        result['cpus']=min(5,len(os.sched_getaffinity(0)))
+        result['memory']='32G' if classifier(node)=='omiclass' else '8G'
     result.update(copy.deepcopy(resources.get('default', {})))
     result.update(resources.get('workflows', {}).get(node['task'], {}))
     result.update(resources.get(node['stage'], {}))  # existing flat profiles
@@ -91,6 +97,7 @@ def reservation(config, node):
         layers.append(('configuration/'+str(key),resources.get('configurations',{}).get(key,{})))
     limit_key=next((key for key,value in reversed(layers) if 'max_concurrent' in value),'global')
     return dict(cpus=int(p['cpus']),
+                checkpointable=node['stage'] in {'classify','core'},
                 memory=int(bytes_value(p['memory']) * (1 + float(p.get('memory_margin', 0)))),
                 scratch=int(float(p.get('scratch_gib', p.get('scratch_minimum_gib', 0))) * GIB),
                 persistent=int(float(p.get('persistent_gib', 0)) * GIB),

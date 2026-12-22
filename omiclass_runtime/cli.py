@@ -34,6 +34,20 @@ def parser():
     status.add_argument('--scheduler',action='store_true');status.add_argument('--storage',action='store_true')
     status.add_argument('--json',action='store_true')
     status.add_argument('--verify',action='store_true',help='Hash scientific payloads and transitive dependencies read-only')
+    recover=sub.add_parser('recovery-prepare',help='Verify historical stages; explicitly publish a separate recovered plan')
+    recover.add_argument('--manifest',type=Path,required=True)
+    recover.add_argument('--source-manifest',type=Path,required=True)
+    recover.add_argument('--source-project',type=Path,required=True)
+    recover.add_argument('--destination',type=Path,required=True)
+    recover.add_argument('--approved-changes',type=Path,required=True)
+    recover.add_argument('--bindings',type=Path)
+    recover.add_argument('--execute',action='store_true')
+    recover.add_argument('--expect-completed',type=int)
+    recover.add_argument('--expect-stages',type=int)
+    recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
+    recover_preview.add_argument('--manifest',type=Path,required=True)
+    recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
+    recover_preview.add_argument('--models',action='store_true',help='Include every original/resolved model filename')
     worker=sub.add_parser('worker',help='Execute exactly one planned stage')
     worker.add_argument('--manifest',type=Path,required=True)
     group=worker.add_mutually_exclusive_group(required=True)
@@ -50,6 +64,12 @@ def parser():
     pooled.add_argument('--manifest',type=Path,required=True)
     pooled.add_argument('--submit',action='store_true')
     pooled.add_argument('--resume',action='store_true',help='Clear cancellation and reset exhausted, unlocked retries')
+    pooled.add_argument('--ready-only',action='store_true',help='Submit only pools with ready useful work')
+    supervisor=sub.add_parser('pool-watch',help='Preview or explicitly run bounded allocation resubmission')
+    supervisor.add_argument('--manifest',type=Path,required=True)
+    supervisor.add_argument('--execute',action='store_true')
+    supervisor.add_argument('--timeout',type=float,default=86400)
+    supervisor.add_argument('--interval',type=float,default=30)
     dispatcher=sub.add_parser('pool-run',help='Run a ready queue inside one existing allocation; preview by default')
     dispatcher.add_argument('--manifest',type=Path,required=True)
     dispatcher.add_argument('--pool',required=True)
@@ -98,7 +118,7 @@ def emit(value):
 def main(argv=None):
     args=parser().parse_args(argv)
     try:
-        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel'):
+        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel','pool-watch','recovery-prepare','recovery-preview'):
             graph=checked_graph(args.manifest);config=graph['config']
         else:config=configuration(args)
         if args.command=='plan':
@@ -116,6 +136,18 @@ def main(argv=None):
                     stages=dict(Counter(n['stage'] for n in graph['nodes'])),
                     availability=dict(Counter(n['availability'] for n in graph['nodes'])),
                     tasks=graph['tasks'],seeds=graph['seeds'],manifest=str(args.output) if args.output else None))
+        elif args.command=='recovery-prepare':
+            from .stage_adoption import prepare
+            result=prepare(graph,args.source_manifest,args.source_project,args.destination,
+                execute=args.execute,bindings=read(args.bindings) if args.bindings else None,
+                approved_changes=read(args.approved_changes),expected_completed=args.expect_completed,
+                expected_total=args.expect_stages,
+                progress=lambda row: print('Recovery verification: '+json.dumps(row),file=sys.stderr,flush=True))
+            emit(result)
+            return 0 if result['valid'] else 2
+        elif args.command=='recovery-preview':
+            from .stage_adoption import preview
+            emit(preview(graph,fresh=args.verify,models=args.models))
         elif args.command=='worker':
             node=args.node
             if args.bucket:
@@ -131,9 +163,19 @@ def main(argv=None):
         elif args.command=='run-local':
             from .slurm import local_command
             from .stages import initialize
-            if args.execute:initialize(config)
+            if args.execute:
+                from .stage_adoption import guard
+                guard(graph,fresh=True)
+                initialize(config)
             failed=[]
+            recovery_runtime=None
+            if config.get('recovery'):
+                from .provenance import runtime_identity
+                recovery_runtime=runtime_identity(config)
             for node in graph['nodes']:
+                if recovery_runtime:
+                    from .pool_queue import complete
+                    if complete(graph,node,recovery_runtime):continue
                 if node['availability']=='blocked':
                     failed.append(node['id']);continue
                 if node.get('consume_only'):
@@ -178,7 +220,10 @@ def main(argv=None):
                 emit(submit(graph,args.manifest,owned(directory),execute=args.submit,retry_ids=retry))
         elif args.command=='pool-submit':
             from .pool_slurm import submit
-            emit(submit(graph,execute=args.submit,resume=args.resume))
+            emit(submit(graph,execute=args.submit,resume=args.resume,ready_only=args.ready_only))
+        elif args.command=='pool-watch':
+            from .pool_supervisor import watch
+            emit(watch(graph,execute=args.execute,timeout=args.timeout,interval=args.interval))
         elif args.command=='pool-run':
             from .pool_slurm import preview
             if not args.execute:

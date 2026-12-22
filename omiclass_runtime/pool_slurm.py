@@ -7,7 +7,7 @@ from uuid import uuid4
 from .io import atomic, read
 from .pool_config import settings, validate
 from .pool_dispatch import accepts
-from .pool_queue import Queue, cancel_path, directory,complete
+from .pool_queue import Queue, cancel_path, directory,complete,allocation_name
 from .profiles import profile, reservation
 
 
@@ -19,6 +19,14 @@ def preview(graph):
         raise ValueError('Allocation pools require native local execution')
     pools = {}
     eligible = [n for n in graph['nodes'] if n['availability'] != 'blocked' and not n.get('consume_only')]
+    historical=None
+    if graph['config'].get('recovery'):
+        from .stage_adoption import guard,session
+        from .provenance import runtime_identity
+        guard(graph)
+        runtime=runtime_identity(graph['config'])
+        eligible=[n for n in eligible if not complete(graph,n,runtime)]
+        historical=session(graph)['report']['verified_historical_completions']
     for name, pool in options['pools'].items():
         selected = [n for n in eligible if accepts(name, pool, n, profile(graph['config'], n))]
         pools[name] = dict(kind=pool['kind'], allocations=pool.get('allocations', 1),
@@ -26,12 +34,16 @@ def preview(graph):
         for n in selected:reservation(graph['config'],n)
     uncovered = [n['id'] for n in eligible if not any(accepts(name, p, n, profile(graph['config'], n))
                                                    for name, p in options['pools'].items())]
-    return dict(submitted=False, pools=pools, uncovered=uncovered,
+    result=dict(submitted=False, pools=pools, uncovered=uncovered,
                 blocked=sum(n['availability'] == 'blocked' for n in graph['nodes']),
                 storage=options.get('storage', {}), dependencies='durable stage receipts; no inter-pool Slurm dependencies')
+    if historical is not None:result.update(total_stages=len(graph['nodes']),remaining_stages=len(eligible),verified_historical_completions=historical)
+    return result
 
 
-def submit(graph, *, execute=False, resume=False, runner=None):
+def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False, only_pools=None):
+    from .stage_adoption import guard
+    guard(graph,fresh=execute)
     report = preview(graph)
     if report['uncovered']:
         raise ValueError('Some eligible stages have no matching allocation pool')
@@ -59,6 +71,7 @@ def submit(graph, *, execute=False, resume=False, runner=None):
     run = runner or subprocess.run
     python = config.get('commands', {}).get('python', 'python3')
     for name, pool in settings(config)['pools'].items():
+        if only_pools is not None and name not in only_pools:continue
         if not report['pools'][name]['stages']:
             continue
         candidates=[n for n in graph['nodes'] if n['availability']!='blocked' and not n.get('consume_only')
@@ -67,12 +80,22 @@ def submit(graph, *, execute=False, resume=False, runner=None):
         runtime=runtime_identity(config)
         if all(complete(graph,n,runtime) for n in candidates):
             continue
+        if ready_only:
+            from .pool_policy import terminal
+            records={n['id']:read(queue.path(n).with_suffix('.json')) for n in graph['nodes']
+                     if queue.path(n).with_suffix('.json').is_file()}
+            blocked=terminal(graph['nodes'],records,lambda n:complete(graph,n,runtime),settings(config)['max_attempts'])
+            nodes={n['id']:n for n in graph['nodes']}
+            if not any(n['id'] not in blocked and not complete(graph,n,runtime) and
+                       all(complete(graph,nodes[d],runtime) for d in n['dependencies']) for n in candidates):
+                continue
         for index in range(pool.get('allocations', 1)):
             script = location/(name+'-'+str(index)+'.sh')
             argv = [python, '-B', '-m', 'omiclass_runtime', 'pool-run', '--manifest', str(manifest), '--pool', name, '--execute']
             script.write_text('#!/usr/bin/env bash\nset -euo pipefail\nexport PYTHONDONTWRITEBYTECODE=1\nexec '+shlex.join(argv)+'\n')
             a = pool['allocation']
             command = ['sbatch', '--parsable', '--nodes=1', '--ntasks=1', '--time='+a['time'],
+                       '--job-name='+allocation_name(graph,name),
                        '--signal=B:USR1@'+str(int(settings(config)['drain_seconds'])),
                        '--output='+str(location/(name+'-%j.log'))]
             for key, flag in [('partition', 'partition'), ('account', 'account'), ('qos', 'qos'),

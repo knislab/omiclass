@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 import runpy
 import sys
-import shutil
+import hashlib
 
 sys.dont_write_bytecode = True
 FULL_RUNS = Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ PYTHON = Path(os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON',
 try:
     from omiclass.utils.native import settings, bert_python
     _native = settings()
-    if _native:
+    if _native and not os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON'):
         PYTHON = bert_python()
 except ModuleNotFoundError:
     _native = {}
@@ -45,7 +45,8 @@ def configure_runtime(environ=None):
     same_runtime = (previous and Path(previous).expanduser().parent.resolve() == PYTHON.parent.resolve()
                     and Path(previous).name in {'python', 'python3', 'python3.10'})
     if not previous or same_runtime:
-        environ['OMICLASS_BULKRNABERT_PYTHON'] = shutil.which('omiclass-bulkrnabert-python') or str(Path(__file__).resolve())
+        environ.setdefault('OMICLASS_BULKRNABERT_BASE_PYTHON', str(Path(previous or PYTHON).expanduser().absolute()))
+        environ['OMICLASS_BULKRNABERT_PYTHON'] = str(Path(__file__).resolve())
     return environ['OMICLASS_BULKRNABERT_PYTHON']
 
 
@@ -71,7 +72,9 @@ def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == '-B':
         args.pop(0)
-    if not args or Path(args[0]).resolve() != WORKER:
+    worker=Path(args[0]).resolve() if args else None
+    if (worker is None or worker.name!=WORKER.name or not worker.is_file() or
+            hashlib.sha256(worker.read_bytes()).digest()!=hashlib.sha256(WORKER.read_bytes()).digest()):
         raise ValueError('CUDA bootstrap accepts only the existing BulkRNABERT worker script')
     if '--device' not in args or args[args.index('--device') + 1] != 'gpu':
         raise ValueError('CUDA bootstrap requires --device gpu; use the ordinary interpreter for explicit CPU tests')
@@ -80,6 +83,13 @@ def main(argv=None):
     root = args[args.index('--root-dir') + 1]
     os.environ['JAX_PLATFORMS'] = 'cuda'
     os.environ.setdefault('XLA_PYTHON_CLIENT_PREALLOCATE', 'false')
+    import importlib.util
+    try:origin=importlib.util.find_spec('jax')
+    except ValueError:origin=None  # an injected test/module may omit __spec__
+    print('[bulkrnabert] bootstrap runtime: '+json.dumps(dict(
+        executable=sys.executable,prefix=sys.prefix,
+        configured_python=os.environ.get('OMICLASS_BULKRNABERT_BASE_PYTHON'),
+        jax_origin=origin.origin if origin else None)),flush=True)
     import jax
     sys.argv = args
     # Preserve the article wrapper's precision scopes and original arguments.
@@ -88,7 +98,7 @@ def main(argv=None):
         with pydantic_compatibility(root), worker_attention(args):
             configure_cuda(jax)
             os.environ['OMICLASS_BULKRNABERT_BOOTSTRAPPED'] = '1'
-            runpy.run_path(str(WORKER), run_name='__main__')
+            runpy.run_path(str(worker), run_name='__main__')
     finally:
         if previous is None:
             os.environ.pop('OMICLASS_BULKRNABERT_BOOTSTRAPPED', None)
