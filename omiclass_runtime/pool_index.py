@@ -3,6 +3,7 @@ from collections import deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
+import fcntl
 from pathlib import Path
 
 from .io import identity,read
@@ -85,6 +86,7 @@ class Snapshot:
         self.ready={k for k,v in self.missing.items() if not v}
         self.states={};self.claims={};self.stamps={};self.claim_stamps={};self.changed_claims=[]
         self.inherited_loaded=False
+        self.claimed=set()
         self.tokens={identity(key):key for key in index.nodes}
 
     def change(self,key,complete):
@@ -144,6 +146,17 @@ class Snapshot:
         for key in needed:
             self.change(key,check.check(self.index.nodes[key],self.index.runtime))
         self.records()
+        from .pool_queue import directory
+        live=directory(self.graph)/'live-index.json';self.claimed.clear()
+        for key,stem in (read(live) if live.exists() else {}).items():
+            if key not in self.index.nodes:continue
+            if stem!=identity(key):raise ValueError('Live claim identity differs')
+            path=directory(self.graph)/'claims'/(stem+'.lock')
+            try:
+                with path.open('rb') as stream:
+                    try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    except BlockingIOError:self.claimed.add(key)
+            except FileNotFoundError:continue
         return self
 
     def blocked(self,max_attempts):

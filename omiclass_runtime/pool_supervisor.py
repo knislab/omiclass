@@ -27,7 +27,7 @@ def state(graph):
     unfinished=[n for n in graph['nodes'] if n['id'] not in snapshot.done]
     useful=[n for n in unfinished if n['id'] not in blocked and not n.get('consume_only')]
     nodes={n['id']:n for n in graph['nodes']}
-    ready=[n for n in useful if n['id'] in snapshot.ready]
+    ready=[n for n in useful if n['id'] in snapshot.ready and n['id'] not in snapshot.claimed]
     pools=[name for name,pool in settings(graph['config'])['pools'].items()
            if any(accepts(name,pool,n,profile(graph['config'],n)) for n in ready)]
     return dict(unfinished=len(unfinished),useful=len(useful),ready_pools=pools,terminal=blocked)

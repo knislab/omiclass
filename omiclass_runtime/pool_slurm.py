@@ -88,7 +88,7 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
         if all(complete(graph,n,runtime) for n in candidates):
             continue
         if ready_only:
-            if not any(n['id'] not in blocked and n['id'] in snapshot.ready for n in candidates):
+            if not any(n['id'] not in blocked and n['id'] in snapshot.ready and n['id'] not in snapshot.claimed for n in candidates):
                 continue
         for index in range(pool.get('allocations', 1)):
             script = location/(name+'-'+str(index)+'.sh')

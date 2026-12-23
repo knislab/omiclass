@@ -211,3 +211,16 @@ def test_ready_classification_takes_priority_over_excess_gpu_prefetch(producer):
         assert d.ready([normalize,compute])[0]['id']=='compute'
         d.index.snapshot.change('gpu0',True)
         assert d.ready([normalize,compute])[0]['id']=='normalize'
+
+
+def test_live_claims_do_not_trigger_more_paid_pools_and_unlocked_claims_can_resume(producer):
+    from omiclass_runtime.pool_supervisor import state
+    from omiclass_runtime.pool_queue import directory
+    graph=producer['graph'];key=graph['nodes'][1]['id'];pool=directory(graph)
+    path=pool/'claims'/(identity(key)+'.lock');path.parent.mkdir(parents=True)
+    atomic(pool/'live-index.json',{key:identity(key)})
+    with path.open('a+b') as stream,scope(graph):
+        fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        result=state(graph)
+        assert result['useful']==1 and not result['ready_pools']
+    with scope(graph):assert state(graph)['ready_pools']==['cpu']

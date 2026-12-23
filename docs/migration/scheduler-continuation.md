@@ -20,6 +20,8 @@ the graph or scientific payloads while holding the shared lock. Safe CPU lease
 ownership commits under that lock; affinity changes and ACK publication happen
 afterward. Slow new-result verification lets the main thread service leases.
 Finished workers are reaped before admission and while filling the allocation.
+Only unclaimed ready work can trigger allocation submission; live POSIX claim
+locks exclude already-running stages without relying on heartbeat expiry.
 
 Read-only local comparison on the existing 22,130-stage graph, with illustrative
 completion flags for 80 preparations and 43 normalizations:

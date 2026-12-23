@@ -113,7 +113,7 @@ class Dispatcher:
         for node in pending:
             if node.get('consume_only'):
                 continue  # never manufacture a prediction-only source fit
-            eligible=(node['id'] in self.index.snapshot.ready if current(self.graph) is not None else
+            eligible=(node['id'] in self.index.snapshot.ready and node['id'] not in self.index.snapshot.claimed if current(self.graph) is not None else
                       all(self.verified(self.nodes[dep]) for dep in node['dependencies']))
             if eligible:
                 if node['id'] not in self.blocked:ready.append(node)
