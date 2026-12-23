@@ -1,5 +1,6 @@
 """Logical external dependency inventory and read-only input validation."""
 import csv
+import copy
 from pathlib import Path
 
 from .config import activate,expand
@@ -19,7 +20,10 @@ def inventory(config):
             if task not in row['workflows']:row['workflows'].append(task)
             row['properties'].update({k:v for k,v in properties.items() if v is not None})
         profiles=read(source/'full_runs/config/profiles.json')
+        from _shared.catalogue import local_annotations,remap
         for name,task in data['tasks'].items():
+            if task.get('protocol')=='prediction_only':
+                continue  # Only target_spec inputs are consumed; historical training fields are obsolete.
             for key in ('expression','metadata','bert_tpm','de_training_counts','foundation_counts'):
                 add(task.get(key),name,key,sha256=task.get('metadata_sha256') if key=='metadata' else None,
                     label_column=task['label'] if key=='metadata' else None,
@@ -37,16 +41,24 @@ def inventory(config):
                 if isinstance(value,dict):
                     for child in value.values():profile_paths(child)
                 elif value in profiles:
-                    normalization=profiles[value]['effective'].get('normalization',{})
+                    cfg=copy.deepcopy(profiles[value]['effective'])
+                    for group in ('project','normalization'):
+                        cfg[group].update(task.get('config_overrides',{}).get(group,{}))
+                    normalization=remap(local_annotations(cfg)['normalization'],
+                        {config['roots']['annotations']:'${annotations}'})
                     for field in ('gene_lengths_path','annotation_path'):
                         add(normalization.get(field),name,'reference_'+field)
             profile_paths(task.get('cpu_profiles',{}))
-            profile_paths(task.get('gpu_profiles',{}))
+            # Foundation jobs inherit normalization from these native CPU profiles.
         from _shared.third_cohort import SOURCES,target_spec
         for name in SOURCES:
-            target=target_spec(name,data['tasks'][name])
+            task=data['tasks'][name];target=target_spec(name,task)
             add(target['expression'],name,'prediction_expression')
-            add(target['metadata'],name,'prediction_metadata',label_column=target['label'])
+            same_metadata=target['metadata']==task['metadata']
+            add(target['metadata'],name,'prediction_metadata',label_column=target['label'],
+                sha256=task.get('metadata_sha256') if same_metadata else None,
+                samples=task.get('metadata_sample_count') if same_metadata else
+                    target.get('expected_samples') if not target.get('holdout') else None)
             add(target.get('holdout'),name,'prediction_holdout')
         models={
             'bulkformer':['utils/BulkFormer.py','model/config.py','data/G_tcga.pt','data/G_tcga_weight.pt',

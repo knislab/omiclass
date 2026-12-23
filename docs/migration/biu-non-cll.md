@@ -80,6 +80,11 @@ rather than being silently treated as scientific exclusions. Read-only native
 compatibility checks may add genuine configuration blockers. Comparisons remain
 blocked if any required primary family is unsupported.
 
+SCAN-B prediction consumes `${inputs}/data/brca_scanb/processed/tpm.csv` and
+`metadata.csv`; its retired `brca_tcga_scanb_v2` training exports are unnecessary.
+Annotation checks follow the execution planner's portable remapping, including
+`${annotations}/gencode_v34_GRCh38_hg38.csv` for ALS, with recorded checksum checks.
+
 All new durable outputs, checkpoints, artifacts, logs and plan reports live under
 `/private/knisbacher-lab/omiclass-benchmark/`. Inputs, metadata, annotations,
 pretrained models and the native environment remain in the original project.
