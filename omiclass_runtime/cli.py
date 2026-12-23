@@ -45,6 +45,11 @@ def parser():
     recover.add_argument('--execute',action='store_true')
     recover.add_argument('--expect-completed',type=int)
     recover.add_argument('--expect-stages',type=int)
+    continuation=sub.add_parser('recovery-continue',help='Reverify a quiescent recovered run after a runtime-only repair')
+    continuation.add_argument('--manifest',type=Path,required=True)
+    continuation.add_argument('--destination',type=Path,required=True)
+    continuation.add_argument('--source-commit',required=True,help='Commit that produced the existing recovered run')
+    continuation.add_argument('--execute',action='store_true',help='Publish new provenance only; never train or submit')
     recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
     recover_preview.add_argument('--manifest',type=Path,required=True)
     recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
@@ -119,7 +124,7 @@ def emit(value):
 def main(argv=None):
     args=parser().parse_args(argv)
     try:
-        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel','pool-watch','recovery-prepare','recovery-preview'):
+        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel','pool-watch','recovery-prepare','recovery-preview','recovery-continue'):
             graph=checked_graph(args.manifest);config=graph['config']
         else:config=configuration(args)
         if args.command=='plan':
@@ -144,6 +149,12 @@ def main(argv=None):
                 approved_changes=read(args.approved_changes),expected_completed=args.expect_completed,
                 expected_total=args.expect_stages,source_commit=args.source_commit,
                 progress=lambda row: print('Recovery verification: '+json.dumps(row),file=sys.stderr,flush=True))
+            emit(result)
+            return 0 if result['valid'] else 2
+        elif args.command=='recovery-continue':
+            from .stage_adoption import continue_recovery
+            result=continue_recovery(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute,
+                progress=lambda row:print('Recovery verification: '+json.dumps(row),file=sys.stderr,flush=True))
             emit(result)
             return 0 if result['valid'] else 2
         elif args.command=='recovery-preview':

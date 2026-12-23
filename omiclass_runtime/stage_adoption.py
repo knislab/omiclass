@@ -265,7 +265,7 @@ def _classify(verifier, result, node, context, expected_job, source_config):
 
 
 def inspect(graph, source_graph, source_project, *, bindings=None, approved_changes=(), progress=None,
-            source_commit=None):
+            source_commit=None, _continuing=False):
     """Full offline verification. No writes, training, model loads or scheduler."""
     from .provenance import source_inventory
     from .stages import node_directory
@@ -273,7 +273,7 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
     from .config import activate
     source_path = Path(source_graph).resolve()
     old = read(source_path)
-    if old['config'].get('recovery'):
+    if old['config'].get('recovery') and not _continuing:
         raise ValueError('Recover from the original producer graph; chained adoption requires a separate provenance review')
     if old.get('identity') != identity({k: v for k, v in old.items() if k != 'identity'}):
         raise ValueError('Historical execution graph identity differs')
@@ -281,8 +281,19 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
         raise ValueError('Target execution graph identity differs')
     if graph.get('scientific_method') != old.get('scientific_method'):
         raise ValueError('Scientific execution method differs')
+    prior=None
+    if _continuing:
+        if (not old['config'].get('recovery') or not source_commit or graph['nodes']!=old['nodes'] or
+                _binding(graph['config'])!=_binding(old['config'])):
+            raise ValueError('Continuation requires the same recovered graph, roots and runtime')
+        with activate(old['config']):prior=session()
+        from .provenance import runtime_identity
+        if (prior['source_manifest']!=old.get('source_manifest') or prior['runtime']!=runtime_identity(old['config']) or
+                any(prior['_data']['target_nodes'].get(n['id'])!=n for n in old['nodes'])):
+            raise ValueError('Continuation producer source/runtime differs')
     original_project = str(Path(old['config']['source_root']).parent)
     roots = {original_project: str(Path(source_project).resolve())}
+    if prior:roots.update(prior['_data']['roots'])
     verifier = Verifier(roots, bindings)
     from .config import WRITABLE
     for name in WRITABLE:
@@ -294,6 +305,7 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
                               if old['config']['roots'][name] != graph['config']['roots'][name]}
     for name in WRITABLE:
         target=Path(graph['config']['roots'][name]).resolve()
+        if prior and target==verifier.resolve(old['config']['roots'][name]).resolve():continue
         if any(target==Path(p).resolve() or target.is_relative_to(Path(p).resolve()) or
                Path(p).resolve().is_relative_to(target) for p in roots.values()):
             raise ValueError('Recovery target overlaps original read-only storage: '+name)
@@ -323,6 +335,12 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
         elif (old_source / relative).is_file():
             verifier.pin(old_source / relative, sha256(Path(graph['config']['source_root']) / relative))
     verifier.pin(source_path)
+    if prior:
+        verifier.pin(old['config']['recovery']['manifest'],old['config']['recovery']['sha256'])
+        for name in ('index','models'):verifier.pin(prior[name]['path'],prior[name]['sha256'])
+        for row in prior['_data']['files'].values():
+            _verify_aliases(prior,row)
+            for name in [row['path'],*row.get('aliases',[])]:verifier.pin(name,row['sha256'])
     expected_states=_preserved_states(source_project,verifier)
     old_nodes = {_locator(n): n for n in old['nodes']}
     if len(old_nodes)!=len(old['nodes']):raise ValueError('Ambiguous historical stage locators')
@@ -334,6 +352,12 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
     source_to_target = {n['id']: key for key, n in mapped.items()}
     adopted, unfinished, errors = {}, {}, []
     contexts, plans = {}, {}
+    if prior:
+        adopted=copy.deepcopy(prior['_data']['adopted'])
+        target_nodes={n['id']:n for n in graph['nodes']}
+        for key,entry in adopted.items():
+            if 'context' in entry:
+                node=target_nodes[key];contexts[(node['task'],node['seed'])]=entry['context']
     with activate(graph['config']):
         bootstrap(graph['config'])
         # Store's historical implementation/library identity includes the actual
@@ -350,6 +374,7 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
             if progress and number%10==0:
                 progress(dict(checked=number,adopted=len(adopted),files=len(verifier.files),
                               hashed_bytes=verifier.hashed_bytes,errors=len(errors)))
+            if node['id'] in adopted:continue
             original = mapped.get(node['id'])
             if original is None:
                 continue
@@ -388,6 +413,11 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
                     unfinished[node['id']] = dict(status='interrupted' if state['status'] in {'running', 'interrupted'} else 'pending',
                         history=dict(path=str(verifier.resolve(state_path)),sha256=sha256(verifier.resolve(state_path)),
                                      status=state['status'],attempts=state.get('attempt_number',0)), failures=0)
+                    if prior:
+                        # Same-root retry state is mutable. Preserve its exact
+                        # history in the NEW index, not as an immutable input.
+                        unfinished[node['id']]['history']['record']=copy.deepcopy(state)
+                        verifier.files.pop(str(verifier.resolve(state_path)),None)
                     continue
                 verifier.used = {str(verifier.resolve(state_path))}
                 result = state.get('result', {})
@@ -425,6 +455,7 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
                         verifier.handles(doc.get('dependencies',[]))
                     entry['products'] = copy.deepcopy(result['products'])
                 elif node['stage'] == 'classify':
+                    if prior:b=rebind_job(previous,b)
                     entry['classification'] = _classify(verifier,result,original,contexts[pair],b,old['config'])
                 elif node['stage'] == 'compare':
                     directory = Path(original['seed_root']) / 'comparisons' / original['lane'] / original['key']
@@ -462,15 +493,35 @@ def inspect(graph, source_graph, source_project, *, bindings=None, approved_chan
     if historical is not None:
         payload['historical_git']=dict(source=historical.descriptor(),checksums=before)
         report['historical_source']=dict(historical.descriptor(),verified_files=len(before),mode='git-objects')
+    if prior:
+        payload['inherited_source_proofs']=[*prior['_data'].get('inherited_source_proofs',[])]
+        if prior['_data'].get('historical_git'):
+            payload['inherited_source_proofs'].append(prior['_data']['historical_git'])
+        from .recovery import source_inventory as cache_sources
+        cache_binding=prior['cache']
+        if sha256(cache_binding['manifest'])!=cache_binding['sha256']:raise ValueError('Previous cache certificate differs')
+        cache=read(cache_binding['manifest'])
+        old_cache_source=(prior.get('continuation') or {}).get('cache_source_after',cache['current_source'])
+        if old_cache_source!=cache_sources(historical):raise ValueError('Continuation cache producer source differs')
+        verifier.pin(cache_binding['manifest'],cache_binding['sha256'])
+        from omiclass.train.execution import source_identity
+        with activate(graph['config']):
+            if source_identity()!=cache['new_source_identity']:
+                raise ValueError('Continuation checkpoint implementation/library identity differs')
+        payload['continuation']=dict(plan=dict(path=str(source_path),sha256=sha256(source_path)),
+            recovery=old['config']['recovery'],cache=cache_binding,
+            cache_source_before=cache['current_source'],cache_source_after=cache_sources(graph['config']['source_root']))
+        report.update(inherited_completions=len(prior['_data']['adopted']),
+            new_completions=len(adopted)-len(prior['_data']['adopted']),checkpoint_roots_unchanged=True)
     return report,payload
 
 
 def prepare(graph, source_graph, source_project, destination, *, execute=False,
             bindings=None, approved_changes=(), expected_completed=None, expected_total=None,progress=None,
-            source_commit=None):
+            source_commit=None, _continuing=False):
     """Audit first; atomically publish only a completely valid adoption set."""
     report, payload = inspect(graph,source_graph,source_project,bindings=bindings,
-                              approved_changes=approved_changes,progress=progress,source_commit=source_commit)
+                              approved_changes=approved_changes,progress=progress,source_commit=source_commit,_continuing=_continuing)
     for field,expected in [('total_stages',expected_total),('verified_historical_completions',expected_completed)]:
         if expected is not None and report[field]!=expected:
             report['valid']=False
@@ -496,15 +547,19 @@ def prepare(graph, source_graph, source_project, destination, *, execute=False,
     original=read(source_graph)
     # The cache library identity includes the selected R DESCRIPTION bytes.
     # Publish under the same context workers use, never the login shell's R.
-    with activate(graph['config']):
-        legacy=prepare_cache(source_project.parent,destination/'cache',bindings=cache_bindings,
-            approved_changes=approved_changes,source_root=verify.resolve(original['config']['source_root']),
-            run_root=verify.resolve(Path(original['config']['roots']['intermediates']).parent),
-            graph_path=source_graph,read_only_root=protected,source_roots=payload['roots'],
-            historical_git=(payload.get('historical_git') or {}).get('source'))
-    legacy['operational_interpreters']={str(Path(graph['config'].get('bert_python') or __import__('sys').executable).absolute()):
-                                      original['config'].get('bert_python') or original['config']['commands']['python']}
-    atomic(destination/'cache/recovery.json',legacy)
+    if payload.get('continuation'):
+        cache_binding=payload['continuation']['cache']
+    else:
+        with activate(graph['config']):
+            legacy=prepare_cache(source_project.parent,destination/'cache',bindings=cache_bindings,
+                approved_changes=approved_changes,source_root=verify.resolve(original['config']['source_root']),
+                run_root=verify.resolve(Path(original['config']['roots']['intermediates']).parent),
+                graph_path=source_graph,read_only_root=protected,source_roots=payload['roots'],
+                historical_git=(payload.get('historical_git') or {}).get('source'))
+        legacy['operational_interpreters']={str(Path(graph['config'].get('bert_python') or __import__('sys').executable).absolute()):
+                                          original['config'].get('bert_python') or original['config']['commands']['python']}
+        atomic(destination/'cache/recovery.json',legacy)
+        cache_binding=dict(manifest=str(destination/'cache/recovery.json'),sha256=sha256(destination/'cache/recovery.json'))
     payload['target_nodes']={n['id']:n for n in graph['nodes']}
     atomic(destination/'adoptions.json',payload)
     models=[dict(stage=key,model=name,**row) for key,e in payload['adopted'].items()
@@ -514,15 +569,56 @@ def prepare(graph, source_graph, source_project, destination, *, execute=False,
     doc=dict(format=FORMAT,target_binding=_binding(graph['config']),
         source_manifest=graph.get('source_manifest',{}),runtime=runtime_identity(graph['config']),
         index=dict(path=str(destination/'adoptions.json'),sha256=sha256(destination/'adoptions.json')),
-        cache=dict(manifest=str(destination/'cache/recovery.json'),sha256=sha256(destination/'cache/recovery.json')),
+        cache=cache_binding,
         models=dict(path=str(destination/'models.json'),sha256=sha256(destination/'models.json')),
         report=report)
+    if payload.get('continuation'):doc['continuation']=payload['continuation']
     atomic(destination/'recovery.json',doc)
     recovered=copy.deepcopy(graph)
     recovered['config']['recovery']=dict(manifest=str(destination/'recovery.json'),sha256=sha256(destination/'recovery.json'))
     recovered['identity']=identity({k:v for k,v in recovered.items() if k!='identity'})
     atomic(destination/'recovered.plan.json',recovered)
     return dict(report,manifest=str(destination/'recovered.plan.json'),recovery=recovered['config']['recovery'])
+
+
+def continue_recovery(source_graph,destination,*,source_commit,execute=False,progress=None):
+    """Reverify inherited AND new completions after a runtime-only repair.
+
+    Never update a live plan/certificate, copy a payload, or change run roots.
+    The unchanged cache certificate keeps completed-unit witnesses valid.
+    """
+    from contextlib import ExitStack
+    from itertools import chain
+    import fcntl
+    from .provenance import source_inventory
+    from .pool_queue import directory
+    old=read(source_graph)
+    if old.get('identity')!=identity({k:v for k,v in old.items() if k!='identity'}):
+        raise ValueError('Continuation plan identity differs')
+    binding=old['config'].get('recovery')
+    if not binding or sha256(binding['manifest'])!=binding['sha256']:
+        raise ValueError('Continuation needs a checksum-bound recovered plan')
+    previous=read(binding['manifest']);index=previous['index']
+    if sha256(index['path'])!=index['sha256']:raise ValueError('Previous adoption index differs')
+    data=read(index['path'])
+    target=copy.deepcopy(old);target['source_manifest']=source_inventory(target['config']['source_root'])
+    target['identity']=identity({k:v for k,v in target.items() if k!='identity'})
+    allowed={'omiclass_runtime/recovery.py','omiclass_runtime/stage_adoption.py','omiclass_runtime/cli.py'}
+    with ExitStack() as stack:
+        # Existing stage locks are authoritative even if a dispatcher crashed.
+        paths=[Path(old['config']['roots']['results'])/'.lifecycle.lock',directory(old)/'admission.lock']
+        # Discover claims only AFTER holding the admission lock.
+        for path in chain(paths,(directory(old)/'claims').glob('*.lock')):
+            if not path.exists():continue
+            stream=stack.enter_context(path.open('rb'))
+            try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:raise ValueError('Recovery is active; wait for all workers/allocations to finish') from exc
+        for path in (directory(old)/'allocations').glob('*/status.json'):
+            if read(path).get('status') in {'running','draining'}:
+                raise ValueError('An allocation is still active; do not refresh a live deployment')
+        return prepare(target,source_graph,data['source_project'],destination,execute=execute,
+            bindings=data['bindings'],approved_changes=allowed,source_commit=source_commit,
+            progress=progress,_continuing=True)
 
 
 def session(graph=None):
@@ -580,8 +676,9 @@ def guard(graph, *, fresh=False, inputs_only=False):
 
 
 def _verify_historical_git(doc):
-    proof=doc['_data'].get('historical_git')
-    if proof:
+    proofs=list(doc['_data'].get('inherited_source_proofs',[]))
+    if doc['_data'].get('historical_git'):proofs.append(doc['_data']['historical_git'])
+    for proof in proofs:
         from .recovery import GitSource
         GitSource(**proof['source']).verify(proof['checksums'])
 

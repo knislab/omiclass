@@ -304,8 +304,14 @@ def session():
         historical=GitSource(**doc['historical_git']) if doc.get('historical_git') else doc['source_root']
         if source_inventory(historical)!=doc['original_source']:
             raise ValueError('Preserved implementation differs')
-        if source_inventory(configured_source_root())!=doc['current_source']:
-            raise ValueError('Reviewed implementation changed')
+        current=source_inventory(configured_source_root())
+        if current!=doc['current_source']:
+            from .stage_adoption import session as stage_session
+            continuation=(stage_session() or {}).get('continuation',{})
+            if (continuation.get('cache')!={'manifest':location,'sha256':expected} or
+                    continuation.get('cache_source_before')!=doc['current_source'] or
+                    continuation.get('cache_source_after')!=current):
+                raise ValueError('Reviewed implementation changed')
         if sha256(doc['index']['path'])!=doc['index']['sha256']:
             raise ValueError('Recovery index differs')
         if os.environ.get('OMICLASS_EXECUTION_COMPATIBILITY'):
@@ -319,26 +325,50 @@ def session():
     return _loaded[key]
 
 
+class AmbiguousRecoveryAlias(ValueError):
+    """An exact historical spelling cannot be proven; recompute this unit."""
+
+
+def _historical_path(value,doc,expected=None):
+    path=Path(value)
+    if not path.is_absolute():return value
+    physical=path.resolve()
+    matches={old:row for old,row in doc['bindings'].items() if Path(row['path']).resolve()==physical}
+    if matches:
+        from omiclass.utils.artifacts import cached_checksum
+        actual=cached_checksum(physical)
+        if any(row['sha256']!=actual for row in matches.values()) or expected is not None and expected!=actual:
+            raise ValueError('Recovery dependency checksum differs: '+str(value))
+    # Preserve an explicitly supplied historical name. Equal bytes do not
+    # authorize replacing that name with a different historical alias.
+    if str(value) in matches:return value
+    # The preserved project/run mapping is an exact naming witness, including
+    # canonical matrix targets shared by multiple seeds' prepared symlinks.
+    originals={str(Path(old)/path.relative_to(Path(new)))
+               for old,new in doc.get('path_roots',{}).items() if path.is_relative_to(Path(new))}
+    if str(value) in originals:return value
+    if len(originals)==1:chosen=originals.pop()
+    elif len(originals)>1 or len(matches)>1:
+        raise AmbiguousRecoveryAlias('No unique historical path witness: '+str(value))
+    elif matches:chosen=next(iter(matches))
+    else:return value
+    return Path(chosen) if isinstance(value,Path) else chosen
+
+
 def plain(value, doc):
     """Restore historical dataframe types and only checksum-proven path aliases."""
     import pandas as pd
     if isinstance(value,pd.DataFrame):
         result=pd.DataFrame(value.copy(deep=False));result.attrs=copy.deepcopy(value.attrs);return result
     if isinstance(value,(str,Path)):
-        matches=[old for old,row in doc['bindings'].items() if str(Path(row['path']).resolve())==str(value)]
-        if len(matches)>1:raise ValueError('Ambiguous recovery path binding')
-        if matches:return Path(matches[0]) if isinstance(value,Path) else matches[0]
-        return value
+        return _historical_path(value,doc)
     if isinstance(value,dict):
+        if set(value)=={'path','sha256'} and isinstance(value['path'],str):
+            return dict(value,path=_historical_path(value['path'],doc,value['sha256']))
         result={k:plain(v,doc) for k,v in value.items()}
         if 'python_executable' in result:
             result['python_executable']=doc.get('operational_interpreters',{}).get(
                 str(result['python_executable']),result['python_executable'])
-        if set(result)=={'path','sha256'}:
-            matches=[old for old,row in doc['bindings'].items() if
-                     str(Path(row['path']).resolve())==result['path'] and row['sha256']==result['sha256']]
-            if len(matches)>1:raise ValueError('Ambiguous recovery dependency alias')
-            if matches:result['path']=matches[0]
         return result
     if isinstance(value,tuple):return tuple(plain(v,doc) for v in value)
     if isinstance(value,list):return [plain(v,doc) for v in value]
@@ -366,8 +396,13 @@ def lookup(namespace, values, new_key, root):
             raise ValueError('Recovery witness certificate differs')
         old_key=certificate['old_key']
     else:
-        args=values() if callable(values) else values
-        old_key=joblib.hash((doc['_old_identity'],plain(args,doc)),hash_name='sha1')
+        try:
+            args=values() if callable(values) else values
+            old_key=joblib.hash((doc['_old_identity'],plain(args,doc)),hash_name='sha1')
+        except AmbiguousRecoveryAlias:
+            from omiclass.train.execution import emit
+            emit('recovery_alias_miss',cache=namespace,key=new_key)
+            return None
     entry=doc['_index'].get(namespace+':'+old_key)
     if entry is None:return None
     if isinstance(entry,list):return None  # ambiguity is a cold miss, not an unsafe alias

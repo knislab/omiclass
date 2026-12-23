@@ -157,6 +157,63 @@ run `recovery-prepare` into a new destination against the same original graph.
 Do not edit or bypass fingerprints in an older certificate. Recheck the 560/145
 frontier before resubmission; regeneration performs verification, not retraining.
 
+## Continuing after an alias-recovery repair
+
+The ambiguous-binding failure also explains the foundation native-candidate
+wrapper when its `candidate_failed` traceback ends in that same exception.
+Raw-expression jobs use the original task metadata rather than the prepared
+foundation metadata; progressing native searches have already passed their
+initial candidate recovery. This error alone is not a reason to cancel them.
+Do not update their checkout or installed framework while they are running.
+
+Path recovery now preserves an explicit historical spelling, or uses a unique
+inverse project/run relocation as its naming witness. Matching file bytes alone
+never select one of several historical aliases. If the original spelling cannot
+be proven, the individual cache lookup misses and computes normally; checksum
+or source failures still raise errors. Budgets, CV, seeds and proposal sequences
+are unchanged.
+
+After **all old workers/allocations and supervisors have ended**, refresh the
+framework and use `recovery-continue` against the actual recovered run, rather
+than preparing again from only the original 560 completions. Continuation:
+
+- Permits only the reviewed changes to `recovery.py`, `stage_adoption.py` and
+  `cli.py`; it verifies the producer Git commit, scientific source/catalogues,
+  dependency locks, libraries and unchanged nodes, paths and runtime settings.
+- Rechecks inherited completions plus every newly completed stage, including
+  actual rebound classifier requests, receipts, predictions, exports and frozen
+  extraction products. Original records and producer identities remain intact.
+- Reuses the same writable roots, checkpoint units and unchanged cache
+  certificate/index. Existing per-key recovery witnesses remain valid. No model,
+  embedding, dataset or checkpoint payload is copied.
+- Saves a new plan/index/certificate. Failed/interrupted state snapshots preserve
+  their history without pinning mutable retry-state files as immutable inputs.
+- Refuses live lifecycle/claim locks and running/draining allocation reports.
+  It never cancels, trains or submits jobs.
+
+```bash
+# Only after the old allocations have ended and the fixed framework is installed.
+# OLD_PLAN is the EXISTING recovered plan used by the current run.
+NEXT="$HOME/omiclass_cll_phase4/run-storage/intermediates/alias-repair"
+"$PY" -I -B -m omiclass_runtime recovery-continue \
+  --manifest "$OLD_PLAN" --source-commit 86ef0bb --destination "$NEXT"
+# Inspect valid=true and preserved completion counts, then publish new metadata.
+"$PY" -I -B -m omiclass_runtime recovery-continue \
+  --manifest "$OLD_PLAN" --source-commit 86ef0bb --destination "$NEXT" --execute
+RECOVERED="$NEXT/recovered.plan.json"
+"$PY" -I -B -m omiclass_runtime recovery-preview --manifest "$RECOVERED" --verify
+"$PY" -I -B -m omiclass_runtime pool-submit --manifest "$RECOVERED"
+```
+
+For the reported CLL state, require all 560 inherited completions, at least
+35 new completions (595 total, plus any subsequent successes) and zero remaining
+GPU stages. The five successful BulkRNABert extractions must not be scheduled
+again. Only after verifying that frontier, `pool-submit --submit --resume`
+explicitly requests paid allocations and resets exhausted unlocked retry
+counters. Completed stages remain excluded; original attempt files and the new
+continuation history preserve the previous failures. Never resume the old
+supervisor or old plan concurrently with this continuation.
+
 `recovery-preview --verify` forces a fresh hash of every certified dependency.
 Ordinary previews check file generations and rehash changed versions. Every
 submission entry point performs fresh checks before contacting the scheduler;
