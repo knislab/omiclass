@@ -8,9 +8,10 @@ from .io import atomic, read
 from .pool_config import settings, validate
 from .pool_dispatch import accepts
 from .pool_queue import Queue, cancel_path, directory,complete,allocation_name
-from .profiles import profile, reservation
+from .pool_index import profile,reservation,indexed,current
 
 
+@indexed
 def preview(graph):
     from .pool_queue import validate_dag
     validate_dag(graph)
@@ -41,9 +42,13 @@ def preview(graph):
     return result
 
 
+@indexed
 def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False, only_pools=None):
     from .stage_adoption import guard
     guard(graph,fresh=execute)
+    if execute and graph['config'].get('continuation'):
+        from .pool_continuation import guard as continuation_guard
+        continuation_guard(graph)
     report = preview(graph)
     if report['uncovered']:
         raise ValueError('Some eligible stages have no matching allocation pool')
@@ -70,6 +75,8 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
     atomic(location/'submission.json',result)
     run = runner or subprocess.run
     python = config.get('commands', {}).get('python', 'python3')
+    snapshot=current(graph).snapshot.refresh() if ready_only else None
+    blocked=snapshot.blocked(settings(config)['max_attempts']) if snapshot else {}
     for name, pool in settings(config)['pools'].items():
         if only_pools is not None and name not in only_pools:continue
         if not report['pools'][name]['stages']:
@@ -81,13 +88,7 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
         if all(complete(graph,n,runtime) for n in candidates):
             continue
         if ready_only:
-            from .pool_policy import terminal
-            records={n['id']:read(queue.path(n).with_suffix('.json')) for n in graph['nodes']
-                     if queue.path(n).with_suffix('.json').is_file()}
-            blocked=terminal(graph['nodes'],records,lambda n:complete(graph,n,runtime),settings(config)['max_attempts'])
-            nodes={n['id']:n for n in graph['nodes']}
-            if not any(n['id'] not in blocked and not complete(graph,n,runtime) and
-                       all(complete(graph,nodes[d],runtime) for d in n['dependencies']) for n in candidates):
+            if not any(n['id'] not in blocked and n['id'] in snapshot.ready for n in candidates):
                 continue
         for index in range(pool.get('allocations', 1)):
             script = location/(name+'-'+str(index)+'.sh')

@@ -7,8 +7,15 @@ from .pool_queue import directory
 from .profiles import GIB
 
 
-def report(graph,query_scheduler=False):
+def report(graph,query_scheduler=False,live_only=False):
     root = directory(graph); groups = defaultdict(list); records = []
+    if live_only:
+        allocations=[read(p) for p in (root/'allocations').glob('*/status.json')]
+        return dict(groups={},recommendations={},node_statuses={},attempts={},allocations=allocations,
+            cpu_servers=[dict(hostname=a.get('hostname'),pool=a['pool'],status=a['status'],
+                updated_at=a.get('updated_at'),**a['cpu_utilization']) for a in allocations if a.get('cpu_utilization')],
+            jobs=[],scheduler={},storage=read(root/'storage.json') if (root/'storage.json').exists() else None,
+            measurement_scope='Recent owned worker CPU rate; no attempt-history scan or scientific payload hashing')
     for path in (root/'attempts').glob('*/*.json'):
         row = read(path); records.append(row)
         if row.get('status') == 'complete':
@@ -63,6 +70,8 @@ def report(graph,query_scheduler=False):
         recommendations[group]['pool_capacity_candidates']=candidates
     budgets={p.name:read(p) for p in root.glob('budget-*.json')}
     return dict(groups=summaries, recommendations=recommendations,allocation_budgets=budgets,
+        cpu_servers=[dict(hostname=a.get('hostname'),pool=a['pool'],status=a['status'],
+            updated_at=a.get('updated_at'),**a['cpu_utilization']) for a in allocations if a.get('cpu_utilization')],
         node_statuses=dict(Counter(r.get('status', 'unknown') for r in live)),
         attempts=dict(Counter(r.get('status', 'unknown') for r in records)),
         allocations=allocations, storage=storage,attempt_records=records,jobs=jobs,scheduler=scheduler,
@@ -73,6 +82,10 @@ def report(graph,query_scheduler=False):
 def terminal(document):
     lines = ['Allocation pool resources (measured, no automatic profile changes)',
              'Node states: '+str(document['node_statuses']), 'Attempt states: '+str(document['attempts'])]
+    for row in document.get('cpu_servers',[]):
+        lines.append(f"{row['hostname']} ({row['pool']}): {row['allocated_cpus']} allocated, "
+            f"{row['reserved_cpus']} leased/reserved, {row['busy_cpu_equivalents']:.1f} busy worker-core equivalents "
+            f"({row['worker_cpu_utilization_percent']:.1f}%, {row['sample_window_seconds']:.1f}s window)")
     for group, row in document['groups'].items():
         lines.append(f'{group}: {row["completed"]} complete, {row["wall_seconds"]:.1f}s wall, '
             f'{row["mean_cpu_utilization_percent"]:.1f}% CPU, '

@@ -33,20 +33,24 @@ def terminal(nodes, records, verified, max_attempts):
 
 def fair_order(nodes, records, served, priority, estimate):
     """Resume expensive partial work first; rotate equally ranked seed lanes."""
-    remaining = list(nodes)
+    import heapq
+    groups={}
     counts = Counter(served)
-    result = []
-    while remaining:
-        def key(node):
-            old = records.get(node['id'], {})
-            partial = old.get('status') in {'interrupted', 'failed'}
-            lane = (node['task'], node['seed'])
-            return (-priority(node), -int(partial), counts[lane],
-                    -estimate(node), node['id'])
-        chosen = min(remaining, key=key)
-        result.append(chosen)
-        counts[(chosen['task'], chosen['seed'])] += 1
-        remaining.remove(chosen)
+    for node in nodes:
+        partial=records.get(node['id'],{}).get('status') in {'interrupted','failed'}
+        lane=(node['task'],node['seed']);rank=(-priority(node),-int(partial))
+        groups.setdefault(rank,{}).setdefault(lane,[]).append((-estimate(node),node['id'],node))
+    result=[]
+    for rank,lanes in sorted(groups.items()):
+        heads=[]
+        for lane,items in lanes.items():
+            heapq.heapify(items);cost,key,_=items[0]
+            heapq.heappush(heads,(counts[lane],cost,key,lane))
+        while heads:
+            _,_,_,lane=heapq.heappop(heads)
+            _,_,chosen=heapq.heappop(lanes[lane]);result.append(chosen);counts[lane]+=1
+            if lanes[lane]:
+                cost,key,_=lanes[lane][0];heapq.heappush(heads,(counts[lane],cost,key,lane))
     return result
 
 

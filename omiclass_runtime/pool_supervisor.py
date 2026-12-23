@@ -15,21 +15,19 @@ from .pool_config import settings
 from .pool_dispatch import accepts
 from .pool_queue import Queue, directory, execution_identity, complete, cancel_path,allocation_name
 from .pool_policy import terminal
-from .profiles import profile
+from .pool_index import indexed,current,profile
 
 
 def state(graph):
-    queue=Queue(graph)
-    from .provenance import runtime_identity
-    runtime=runtime_identity(graph['config'])
-    valid=lambda n:complete(graph,n,runtime)
-    records={n['id']:read(queue.path(n).with_suffix('.json')) for n in graph['nodes']
-             if queue.path(n).with_suffix('.json').is_file()}
-    blocked=terminal(graph['nodes'],records,valid,settings(graph['config'])['max_attempts'])
-    unfinished=[n for n in graph['nodes'] if not valid(n)]
+    if current(graph) is None:
+        from .pool_index import scope
+        with scope(graph):return state(graph)
+    snapshot=current(graph).snapshot.refresh()
+    blocked=snapshot.blocked(settings(graph['config'])['max_attempts'])
+    unfinished=[n for n in graph['nodes'] if n['id'] not in snapshot.done]
     useful=[n for n in unfinished if n['id'] not in blocked and not n.get('consume_only')]
     nodes={n['id']:n for n in graph['nodes']}
-    ready=[n for n in useful if all(valid(nodes[d]) for d in n['dependencies'])]
+    ready=[n for n in useful if n['id'] in snapshot.ready]
     pools=[name for name,pool in settings(graph['config'])['pools'].items()
            if any(accepts(name,pool,n,profile(graph['config'],n)) for n in ready)]
     return dict(unfinished=len(unfinished),useful=len(useful),ready_pools=pools,terminal=blocked)
@@ -39,7 +37,15 @@ def active(graph,runner):
     jobs={}
     for path in (directory(graph)/'submissions').glob('submission-*/submission.json'):
         record=read(path)
-        if execution_identity(read(record['manifest']))!=execution_identity(graph):continue
+        index=current(graph);manifest=record['manifest']
+        if index is not None:
+            from .pool_verify import generation
+            stamp=generation(manifest);cached=index.submissions.get(manifest)
+            if not cached or cached[0]!=stamp:
+                cached=(stamp,execution_identity(read(manifest)));index.submissions[manifest]=cached
+            producer=cached[1]
+        else:producer=execution_identity(read(manifest))
+        if producer!=execution_identity(graph):continue
         jobs.update({r['job_id']:r['pool'] for r in record.get('jobs',[])})
     # Query current owned jobs rather than historical IDs: squeue can reject a
     # completed ID after Slurm purges it, days before CPU source fits finish.
@@ -57,9 +63,13 @@ def active(graph,runner):
     return pools
 
 
+@indexed
 def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=None):
     from .stage_adoption import guard
     guard(graph,fresh=execute)
+    if execute and graph['config'].get('continuation'):
+        from .pool_continuation import guard as continuation_guard
+        continuation_guard(graph)
     if timeout<=0 or interval<=0:raise ValueError('Supervisor requires finite positive time limits')
     if not execute:
         from .pool_slurm import preview

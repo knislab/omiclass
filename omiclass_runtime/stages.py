@@ -318,6 +318,9 @@ def run_node(graph,node_id,*,allow_blocked=False):
         from .provenance import source_inventory,runtime_identity
         if graph.get('source_manifest') and source_inventory(config['source_root'])!=graph['source_manifest']:
             raise ValueError('Runtime source changed since planning; generate a new plan from the intended revision')
+        if config.get('continuation'):
+            from .pool_queue import complete
+            if complete(graph,node):return read(node_directory(config,node)/'state.json')
         if config.get('recovery'):
             from .stage_adoption import guard,record as adopted_record
             guard(graph,inputs_only=True)

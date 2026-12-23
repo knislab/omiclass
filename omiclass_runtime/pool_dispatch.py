@@ -13,7 +13,8 @@ from .io import atomic, identity, lock, read
 from .pool_capacity import detect, memory_bounds, usage
 from .pool_config import settings
 from .pool_queue import Queue, cancel_path, complete, directory, measure_paths, try_lock, validate_dag, execution_identity
-from .profiles import GIB, profile, reservation, seconds
+from .profiles import GIB,seconds
+from .pool_index import Index,scope,current,profile,reservation
 from .stages import initialize, node_directory
 from .pool_policy import terminal, fair_order, memory_charge, estimate_remaining
 
@@ -85,31 +86,36 @@ class Dispatcher:
         self.record_snapshot=None
         self.ready_since={}
         validate_dag(graph)
+        self.index=Index(graph)
+        self.cpu_time_total=0;self.util_at=time.monotonic();self.util_total=0
+        self.utilization={};self.scratch_history={}
 
     def verified(self, node):
-        if node['id'] in self.done:
-            return True
-        path = node_directory(self.config, node) / 'state.json'
-        stamp = (path.stat().st_mtime_ns, path.stat().st_size) if path.is_file() else None
-        cached = self.verification_cache.get(node['id'])
-        if cached and cached[0] == stamp:
-            return cached[1]
-        value = complete(self.graph, node,self.runtime_identity)
-        self.verification_cache[node['id']] = stamp, value
+        value=self.index.verification.check(node,self.runtime_identity)
         if value:
             self.done.add(node['id'])
+        else:self.done.discard(node['id'])
         return value
 
     def unfinished(self):
+        if current(self.graph) is not None and self.index._snapshot is not None:
+            return [n for n in self.allowed if n['id'] not in self.index.snapshot.done]
         return [n for n in self.graph['nodes'] if n['availability'] != 'blocked' and
                 accepts(self.name, self.pool, n, profile(self.config, n)) and not self.verified(n)]
 
     def ready(self, pending):
         ready = []
+        devices=sum(p.get('allocation',{}).get('gpus',0)*p.get('allocations',1)
+                    for p in self.options['pools'].values() if p['kind']=='gpu')
+        prefetched=(sum(bool(self.nodes[key].get('requires_gpu')) for key in self.index.snapshot.ready
+                        if key not in self.blocked) if current(self.graph) is not None else 0)
+        compute_first=bool(devices and prefetched>=2*devices)
         for node in pending:
             if node.get('consume_only'):
                 continue  # never manufacture a prediction-only source fit
-            if all(self.verified(self.nodes[dep]) for dep in node['dependencies']):
+            eligible=(node['id'] in self.index.snapshot.ready if current(self.graph) is not None else
+                      all(self.verified(self.nodes[dep]) for dep in node['dependencies']))
+            if eligible:
                 if node['id'] not in self.blocked:ready.append(node)
         now=time.time()
         if hasattr(self,'queue') and any(n['id'] not in self.ready_since for n in ready):
@@ -121,12 +127,17 @@ class Dispatcher:
         else:
             for node in ready:self.ready_since.setdefault(node['id'],now)
         return fair_order(ready,self.records(),self.served,
-            lambda n:reservation(self.config,n)['priority']+int((now-self.ready_since[n['id']])/
+            lambda n:(min(-1,reservation(self.config,n)['priority']) if compute_first and
+                      n['stage'] in {'normalize','predict-normalize'} else reservation(self.config,n)['priority'])+
+                int((now-self.ready_since[n['id']])/
                 max(1,self.options['fairness_seconds']))*self.options['fairness_priority_step'],
             lambda n:reservation(self.config,n)['estimated_seconds'] or self.history.get(history_key(n),0))
 
     def records(self,refresh=False):
         if not hasattr(self,'queue'):return {}
+        if current(self.graph) is not None:
+            self.record_snapshot=self.index.snapshot.records() if refresh or self.record_snapshot is None else self.record_snapshot
+            return self.record_snapshot
         if refresh or self.record_snapshot is None:
             self.record_snapshot={n['id']:read(self.queue.path(n).with_suffix('.json')) for n in self.graph['nodes']
                 if n['id'] not in self.done and self.queue.path(n).with_suffix('.json').is_file()}
@@ -141,9 +152,12 @@ class Dispatcher:
         self.memory_history={}
         for path in (directory(self.graph) / 'claims').glob('*.json'):
             record = read(path)
-            peak=record.get('metrics',{}).get('peak_worker_tree_pss_bytes',0)
+            metrics=record.get('metrics',{})
+            peak=max(metrics.get('peak_worker_tree_pss_bytes',0),metrics.get('peak_worker_tree_rss_bytes',0))
             group=record.get('history_key')
-            if group:self.memory_history[group]=max(self.memory_history.get(group,0),int(peak*1.2))
+            if group and record.get('status')=='complete':
+                self.memory_history[group]=max(self.memory_history.get(group,0),int(peak*1.5))
+                self.scratch_history[group]=max(self.scratch_history.get(group,0),int(metrics.get('peak_scratch_bytes',0)*2))
             if record.get('status') == 'complete':
                 group = record.get('history_key')
                 values[group] = max(values.get(group, 0), record.get('metrics', {}).get('wall_seconds', 0))
@@ -152,27 +166,50 @@ class Dispatcher:
     def resource_estimate(self,node,resource):
         row=self.records().get(node['id'],{})
         metric='peak_worker_tree_pss_bytes' if resource=='memory' else 'peak_scratch_bytes'
-        return max(reservation(self.config,node)[resource],
-            getattr(self,'memory_history',{}).get(history_key(node),0) if resource=='memory' else 0,
-            int(row.get('metrics',{}).get(metric,0)*1.2))
+        baseline=reservation(self.config,node)[resource]
+        history=getattr(self,'memory_history' if resource=='memory' else 'scratch_history',{})
+        learned=history.get(history_key(node))
+        if learned is not None:
+            # Only a successful identical task/configuration may refine a guess.
+            # Larger observed peaks always win; allocation pressure guards remain.
+            floor=max(GIB,baseline//4) if resource=='memory' else max(GIB//4,baseline//8)
+            floor=min(baseline,floor)
+            baseline=max(floor,learned)
+        return max(baseline,int(row.get('metrics',{}).get(metric,0)*1.5))
 
     def claim(self, node):
         if self.deadline-time.time()-self.options['drain_seconds']<=0:
             self.wait_reason='deadline';return None
-        request = reservation(self.config, node)
+        request = dict(reservation(self.config, node))
         request['memory']=self.resource_estimate(node,'memory')
         request['scratch']=self.resource_estimate(node,'scratch')
         if request['cpus']>len(self.capacity['cpus']):
             self.wait_reason='resource_reservations';return None
         request = dict(request, maximum_cpus=request['cpus'], cpus=1)
+        # A rejection using our own current reservations is safe without taking
+        # the shared lock. Cross-allocation ownership is rechecked under lock.
+        own=[item['row'] for item in self.running.values()]
+        if fits(self.capacity,own,request,hostname=self.hostname,allocation_id=self.allocation_id) is None:
+            self.wait_reason='resource_reservations';return None
+        cancelled=cancel_path(self.graph)
+        if self.stopping or cancelled.exists() or self.verified(node):return None
+        state_path=node_directory(self.config,node)/'state.json'
+        from .pool_verify import generation
+        before=generation(state_path) if state_path.exists() else None
+        available=memory_bounds()[1];scratch_free=shutil.disk_usage(self.local).free
+        storage=self.queue.storage()
+        free=min(shutil.disk_usage(self.config['roots'][key]).free for key in
+                 ('results','intermediates','artifacts','cache','checkpoints','logs'))
         with lock(self.queue.root / 'admission.lock'):
-            if self.stopping or cancel_path(self.graph).exists() or self.verified(node):
+            if self.stopping or cancelled.exists():
                 return None
             journal = try_lock(self.queue.path(node).with_suffix('.lock'))
             if journal is None:
                 return None
             admitted = False
             try:
+                after=generation(state_path) if state_path.exists() else None
+                if after!=before:return None  # Reverify outside the lock next pass.
                 path = self.queue.path(node).with_suffix('.json')
                 previous = read(path) if path.is_file() else self.records().get(node['id'],{})
                 prior_memory=previous.get('metrics',{}).get('peak_worker_tree_pss_bytes',0)
@@ -191,12 +228,12 @@ class Dispatcher:
                 slot = fits(self.capacity, live, request, hostname=self.hostname, allocation_id=self.allocation_id)
                 if slot is None:
                     self.wait_reason = 'resource_reservations'; return None
-                if request['memory'] > memory_bounds()[1]:
+                if request['memory'] > available:
                     self.wait_reason = 'live_memory'; return None
                 minimum_scratch = float(self.pool.get('limits', {}).get('minimum_scratch_free_gib', 0)) * GIB
-                if shutil.disk_usage(self.local).free < request['scratch'] + minimum_scratch:
+                if scratch_free < request['scratch'] + minimum_scratch:
                     self.wait_reason = 'live_scratch'; return None
-                room, why, _ = self.queue.storage_room(live, request['persistent'])
+                room, why, _ = self.queue.storage_room(live, request['persistent'],current=storage,free=free)
                 if not room:
                     self.wait_reason = why; return None
                 remaining = self.deadline - time.time() - self.options['drain_seconds']
@@ -271,17 +308,31 @@ class Dispatcher:
                    read(item['scratch']/'phase-request.json')['nonce']!=item.get('lease_nonce')
                    for item in self.running.values()):return
         with lock(self.queue.root/'admission.lock'):
-            self._leases()
+            grants=self._leases()
+        # Ownership is committed before affinity changes and ACK. Producers
+        # are quiescent at this boundary; new cores cannot be taken elsewhere.
+        from .metrics import process_tree
+        for item,request,cpus in grants:
+            for pid in process_tree(item['process'].pid):
+                try:
+                    for task in Path(f'/proc/{pid}/task').iterdir():
+                        try:os.sched_setaffinity(int(task.name),cpus)
+                        except ProcessLookupError:pass
+                except FileNotFoundError:pass
+            context=item['scratch']/'phase-context.json'
+            if context.exists():atomic(read(context)['allocation_file'],dict(jobs=len(cpus)))
+            atomic(item['scratch']/'phase-grant.json',dict(nonce=request['nonce'],jobs=len(cpus),cpus=cpus))
+            item['lease_nonce']=request['nonce']
 
     def _leases(self):
-        from .metrics import process_tree
+        grants=[];live=self.queue.live()
         for item in self.running.values():
             path=item['scratch']/'phase-request.json'
             if not path.exists():continue
             request=read(path)
             if request['nonce']==item.get('lease_nonce'):continue
             if request['pid']!=item['process'].pid:raise ValueError('CPU lease owner differs')
-            busy={c for row in self.queue.live() if row.get('hostname')==self.hostname and
+            busy={c for row in live if row.get('hostname')==self.hostname and
                   row.get('node')!=item['node']['id'] for c in row.get('cpus',[])}
             available=[c for c in self.capacity['cpus'] if c not in busy]
             count=min(max(1,int(request['jobs'])),item['row']['reservation']['maximum_cpus'],len(available))
@@ -290,18 +341,12 @@ class Dispatcher:
             now=time.time()
             item['metrics']['leased_core_seconds']+=(now-item['lease_at'])*len(item['row']['cpus'])
             item['lease_at']=now
-            for pid in process_tree(item['process'].pid):
-                try:
-                    for task in Path(f'/proc/{pid}/task').iterdir():
-                        try:os.sched_setaffinity(int(task.name),cpus)
-                        except ProcessLookupError:pass
-                except FileNotFoundError:pass
-            context=item['scratch']/'phase-context.json'
-            if context.exists():atomic(read(context)['allocation_file'],dict(jobs=count))
             item['row'].update(cpus=cpus,phase=request['phase'])
             atomic(self.queue.path(item['node']).with_suffix('.json'),item['row'])
-            atomic(item['scratch']/'phase-grant.json',dict(nonce=request['nonce'],jobs=count,cpus=cpus))
-            item['lease_nonce']=request['nonce']
+            for row in live:
+                if row.get('node')==item['node']['id']:row['cpus']=cpus
+            grants.append((item,request,cpus))
+        return grants
 
     def warn(self, item, reason):
         if item['signalled_at'] is not None:
@@ -318,6 +363,8 @@ class Dispatcher:
         for source, target in [('rss_bytes', 'peak_worker_tree_rss_bytes'),
                                ('pss_bytes', 'peak_worker_tree_pss_bytes'), ('cpu_seconds', 'cpu_seconds')]:
             m[target] = max(m[target], observed[source])
+        self.cpu_time_total+=max(0,m['cpu_seconds']-item.get('accounted_cpu',0))
+        item['accounted_cpu']=m['cpu_seconds']
         item['row']['observed_memory']=observed['pss_bytes'] or observed['rss_bytes']
         # Fast monitoring does not recursively traverse persistent outputs.
         # Local scratch reconciliation is separately throttled.
@@ -360,11 +407,15 @@ class Dispatcher:
                 sampled = stage.get('sampled', {})
                 m['peak_worker_tree_rss_bytes'] = max(m['peak_worker_tree_rss_bytes'], sampled.get('peak_owned_tree_rss_bytes', 0))
                 m['peak_scratch_bytes'] = max(m['peak_scratch_bytes'], sampled.get('peak_local_scratch_allocated_bytes', 0))
+            self.cpu_time_total+=max(0,m['cpu_seconds']-item.get('accounted_cpu',0))
+            item['accounted_cpu']=m['cpu_seconds']
             m.update(wall_seconds=now-item['row']['started_at'], returncode=code,
                      stop_reason=item['stop_reason'], cpu_capacity=item['row']['reservation']['maximum_cpus'])
             m['leased_core_seconds']+=(now-item['lease_at'])*len(item['row']['cpus'])
             m['cpu_utilization_percent'] = 100*m['cpu_seconds']/max(.001,m['leased_core_seconds'])
             m['mean_gpu_utilization_percent'] = m['gpu_utilization_sum']/m['gpu_samples'] if m['gpu_samples'] else None
+            self.index.verification.memo.pop(item['node']['id'],None)
+            self.index.verification.versions.pop(str(node_directory(self.config,item['node'])/'state.json'),None)
             valid = self.verified(item['node'])
             state_path=node_directory(self.config,item['node'])/'state.json'
             state=read(state_path) if state_path.is_file() else {}
@@ -403,10 +454,17 @@ class Dispatcher:
             if valid:
                 key=item['row']['history_key']
                 self.history[key] = max(self.history.get(key, 0), m['wall_seconds'])
+                self.scratch_history[key]=max(self.scratch_history.get(key,0),int(m['peak_scratch_bytes']*2))
             key=item['row']['history_key']
-            self.memory_history[key]=max(self.memory_history.get(key,0),int(m['peak_worker_tree_pss_bytes']*1.2))
+            if valid:self.memory_history[key]=max(self.memory_history.get(key,0),int(max(m['peak_worker_tree_pss_bytes'],m['peak_worker_tree_rss_bytes'])*1.5))
 
     def run(self):
+        with scope(self.graph,self.index):return self._run()
+
+    def _run(self):
+        if self.config.get('continuation'):
+            from .pool_continuation import guard
+            guard(self.graph)
         if any(n.get('consume_only') and not self.verified(n) for n in self.graph['nodes']):
             raise ValueError('Prediction-only source prerequisites are not certified; no source training was scheduled')
         initialize(self.config)
@@ -421,6 +479,8 @@ class Dispatcher:
         if self.pool['kind'] == 'gpu' and not self.capacity['gpus']:
             raise ValueError('GPU pool requires an actual CUDA_VISIBLE_DEVICES allocation')
         self.history = self.history_values()
+        self.allowed=[n for n in self.graph['nodes'] if n['availability']!='blocked' and
+                      accepts(self.name,self.pool,n,profile(self.config,n))]
         self.local = Path(tempfile.mkdtemp(prefix='allocation-', dir=self.config['roots']['scratch']))
         self.report_dir = self.queue.root / 'allocations' / self.id
         try:
@@ -441,6 +501,7 @@ class Dispatcher:
             while True:
                 self.reap()
                 self.leases()
+                self.index.verification.service=self.leases
                 now = time.time()
                 if now-self.last_sample >= self.options['sample_seconds']:
                     for item in self.running.values():
@@ -469,14 +530,27 @@ class Dispatcher:
                 if cancelled or self.interrupt_at is not None or now >= self.deadline-2*self.options['terminate_seconds']:
                     for item in self.running.values():
                         self.warn(item, 'cancelled' if cancelled else 'deadline_or_signal')
+                snapshot=self.index.snapshot.refresh();self.done=set(snapshot.done)
+                for row in snapshot.changed_claims:
+                    if row.get('status')!='complete' or not row.get('history_key'):continue
+                    key=row['history_key'];metric=row.get('metrics',{})
+                    peak=max(metric.get('peak_worker_tree_pss_bytes',0),metric.get('peak_worker_tree_rss_bytes',0))
+                    self.memory_history[key]=max(self.memory_history.get(key,0),int(peak*1.5))
+                    self.scratch_history[key]=max(self.scratch_history.get(key,0),int(metric.get('peak_scratch_bytes',0)*2))
+                    self.history[key]=max(self.history.get(key,0),metric.get('wall_seconds',0))
+                snapshot.changed_claims.clear()
                 pending = self.unfinished()
-                self.blocked=terminal(self.graph['nodes'],self.records(refresh=True),self.verified,int(self.options['max_attempts']))
+                self.record_snapshot=snapshot.claims
+                self.blocked=snapshot.blocked(int(self.options['max_attempts']))
                 if not pending and not self.running:
                     outcome = 'complete'; break
                 if self.stopping and not self.running:
                     outcome = 'cancelled' if cancelled else 'drained'; break
                 if not self.stopping and room:
+                    serviced=time.monotonic()
                     for node in self.ready(pending):
+                        if time.monotonic()-serviced>=.05:
+                            self.reap();self.leases();serviced=time.monotonic()
                         if len(self.running)>=self.pool.get('limits',{}).get('max_concurrent',len(self.capacity['cpus'])):break
                         if node['id'] in self.running:
                             continue
@@ -515,11 +589,27 @@ class Dispatcher:
                             outcome='drained';break
                         if self.wait_reason in ('persistent_budget','persistent_free_space'):
                             outcome=self.wait_reason;break
+                stamp=time.monotonic();window=stamp-self.util_at
+                busy=max(0,self.cpu_time_total-self.util_total)/max(.001,window)
+                self.util_at=stamp;self.util_total=self.cpu_time_total
+                self.utilization=dict(allocated_cpus=len(self.capacity['cpus']),
+                    reserved_cpus=sum(len(i['row']['cpus']) for i in self.running.values()),
+                    requested_maximum_cpus=sum(i['row']['reservation']['maximum_cpus'] for i in self.running.values()),
+                    busy_cpu_equivalents=busy,worker_cpu_utilization_percent=100*busy/max(1,len(self.capacity['cpus'])),
+                    running_by_stage={stage:sum(i['node']['stage']==stage for i in self.running.values())
+                        for stage in {i['node']['stage'] for i in self.running.values()}},
+                    memory_reserved_bytes=sum(memory_charge(i['row']) for i in self.running.values()),
+                    memory_observed_bytes=sum(i['row'].get('observed_memory',0) for i in self.running.values()),
+                    memory_limit_bytes=self.capacity['memory'],
+                    scratch_reserved_bytes=sum(i['row']['reservation']['scratch'] for i in self.running.values()),
+                    scratch_observed_bytes=sum(i['row'].get('observed_scratch',0) for i in self.running.values()),
+                    scratch_limit_bytes=self.capacity['scratch'],
+                    sample_window_seconds=window,scope='owned worker trees, including pipeline overhead; not host-wide utilization')
                 atomic(self.report_dir/'status.json', dict(pool=self.name, dispatcher=self.id,
                     allocation_id=self.allocation_id, hostname=self.hostname, running=list(self.running),
                     capacity=self.capacity,
                     pending=len(pending), status='draining' if self.stopping else 'running',
-                    wait_reason=self.wait_reason, storage=storage, updated_at=now))
+                    wait_reason=self.wait_reason, storage=storage, updated_at=time.time(),cpu_utilization=self.utilization))
                 until=time.monotonic()+self.options['poll_seconds']
                 while time.monotonic()<until:
                     self.leases()  # local request files; no admission/NFS work without a request

@@ -21,9 +21,9 @@ def validate_dag(graph):
     nodes={n['id']:n for n in graph['nodes']}
     if len(nodes)!=len(graph['nodes']):
         raise ValueError('Duplicate DAG nodes')
-    children={key:[] for key in nodes};counts={}
+    children={key:[] for key in nodes};counts={};keys=set(nodes)
     for key,node in nodes.items():
-        if set(node['dependencies'])-set(nodes):
+        if set(node['dependencies'])-keys:
             raise ValueError('Unknown DAG prerequisite')
         counts[key]=len(set(node['dependencies']))
         for dep in set(node['dependencies']):children[dep].append(key)
@@ -41,6 +41,12 @@ def directory(graph):
 
 
 def execution_identity(graph):
+    from .pool_index import current
+    cached=current(graph)
+    if cached is not None:return cached.execution_id
+    if graph['config'].get('continuation'):
+        from .pool_continuation import certificate
+        return certificate(graph)['execution_identity']
     return identity(dict(nodes=graph['nodes'], source=graph.get('source_manifest', {})))
 
 
@@ -78,6 +84,17 @@ def measure_paths(paths):
 
 
 def complete(graph, node, runtime=None):
+    from .pool_index import current
+    cached=current(graph)
+    if cached is not None:
+        if cached.runtime is None:
+            from .provenance import runtime_identity
+            cached.runtime=runtime_identity(graph['config'])
+        return cached.verification.check(node,runtime or cached.runtime)
+    return _complete(graph,node,runtime)
+
+
+def _complete(graph,node,runtime=None,*,checksum=None):
     if graph['config'].get('recovery'):
         from .stage_adoption import record
         if record(graph,node) is not None:return True
@@ -93,11 +110,13 @@ def complete(graph, node, runtime=None):
             if record.get('graph_identity') != graph['identity']:
                 return False
         if record.get('source_identity') not in (None, identity(graph.get('source_manifest', {}))):
-            return False
+            if not graph['config'].get('continuation'):return False
+            from .pool_continuation import historical_completion
+            if not historical_completion(graph,node,path,record):return False
         from .provenance import runtime_identity
         if record.get('runtime_identity')!=(runtime or runtime_identity(graph['config'])):
             return False
-        return verify_result(graph['config'], node, record.get('result', {}))
+        return verify_result(graph['config'], node, record.get('result', {}),checksum=checksum)
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
@@ -166,8 +185,8 @@ class Queue:
         return previous or dict(version=2,allocated_bytes=0,files=0,measured_at=0,
                                 reconciled_at=0,initializing=True)
 
-    def storage_room(self, live, required=0, force=False):
-        current = self.storage(force)
+    def storage_room(self, live, required=0, force=False,*,current=None,free=None):
+        current = self.storage(force) if current is None else current
         if current.get('initializing'):return False,'storage_initializing',current
         limits = settings(self.config).get('storage', {})
         outstanding = sum(row.get('reservation', {}).get('persistent', 0) for row in live)
@@ -177,7 +196,7 @@ class Queue:
             return False, 'persistent_budget', current
         # Roots may be separate filesystems. All must keep their own headroom;
         # this is filesystem free space, not an inferred user quota.
-        free = min(shutil.disk_usage(self.config['roots'][k]).free for k in DURABLE)
+        free = min(shutil.disk_usage(self.config['roots'][k]).free for k in DURABLE) if free is None else free
         if free - outstanding - required < minimum:
             return False, 'persistent_free_space', current
         return True, None, current

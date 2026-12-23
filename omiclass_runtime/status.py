@@ -28,12 +28,13 @@ def scheduler_states(job_ids):
     return states
 
 
-def verify_result(config,node,result):
+def verify_result(config,node,result,*,checksum=None):
     """Optional expensive read-only verification, never unpickle fitted models."""
     from .config import activate
+    hash_file=checksum or sha256
     if result.get('receipt'):
         path=Path(result['receipt'])
-        if sha256(path)!=result.get('sha256'):return False
+        if hash_file(path)!=result.get('sha256'):return False
         receipt=read(path)
         if node['stage']=='classify':
             from .catalogue import bootstrap
@@ -41,9 +42,9 @@ def verify_result(config,node,result):
                 bootstrap(config)
                 from _shared.verification import verify_receipt
                 return verify_receipt(receipt,receipt.get('fingerprint'))[0]
-        if node['stage']=='core':return all(Path(p).is_file() and sha256(p)==h for p,h in receipt['files'].items())
+        if node['stage']=='core':return all(Path(p).is_file() and hash_file(p)==h for p,h in receipt['files'].items())
         if node['stage']=='predict':
-            if not all((path.parent/p).is_file() and sha256(path.parent/p)==h for p,h in receipt['artifacts'].items()):return False
+            if not all((path.parent/p).is_file() and hash_file(path.parent/p)==h for p,h in receipt['artifacts'].items()):return False
             from .catalogue import bootstrap
             with activate(config):
                 bootstrap(config)
@@ -51,15 +52,15 @@ def verify_result(config,node,result):
                 verify_shared_dependencies(path.parent)
     if result.get('context'):
         path=Path(result['context'])
-        if sha256(path)!=result.get('sha256'):return False
-        if not all(Path(p).is_file() and sha256(p)==h for p,h in read(path)['prepared_hashes'].items()):return False
+        if hash_file(path)!=result.get('sha256'):return False
+        if not all(Path(p).is_file() and hash_file(p)==h for p,h in read(path)['prepared_hashes'].items()):return False
     for product in result.get('products',[]):
         path=Path(product['manifest'])
-        if sha256(path)!=product['sha256']:return False
+        if hash_file(path)!=product['sha256']:return False
         doc=read(path)
         if doc.get('status')!='complete':return False
-        if not all((path.parent/p).is_file() and sha256(path.parent/p)==h for p,h in doc['files'].items()):return False
-        if not all(Path(d['path']).is_file() and sha256(d['path'])==d['sha256'] for d in doc.get('dependencies',[])):return False
+        if not all((path.parent/p).is_file() and hash_file(path.parent/p)==h for p,h in doc['files'].items()):return False
+        if not all(Path(d['path']).is_file() and hash_file(d['path'])==d['sha256'] for d in doc.get('dependencies',[])):return False
     return True
 
 

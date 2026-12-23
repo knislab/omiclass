@@ -50,6 +50,11 @@ def parser():
     continuation.add_argument('--destination',type=Path,required=True)
     continuation.add_argument('--source-commit',required=True,help='Commit that produced the existing recovered run')
     continuation.add_argument('--execute',action='store_true',help='Publish new provenance only; never train or submit')
+    scheduler_continue=sub.add_parser('pool-continue',help='Verify same-root scientific reuse after reviewed scheduler changes')
+    scheduler_continue.add_argument('--manifest',type=Path,required=True)
+    scheduler_continue.add_argument('--source-commit',required=True)
+    scheduler_continue.add_argument('--destination',type=Path,required=True)
+    scheduler_continue.add_argument('--execute',action='store_true')
     recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
     recover_preview.add_argument('--manifest',type=Path,required=True)
     recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
@@ -85,6 +90,7 @@ def parser():
     resources.add_argument('--manifest',type=Path,required=True)
     resources.add_argument('--json',action='store_true')
     resources.add_argument('--scheduler',action='store_true',help='Read Slurm allocation accounting, including queued pool jobs')
+    resources.add_argument('--live',action='store_true',help='Read current allocation telemetry without scanning attempt history')
     cancel=sub.add_parser('pool-cancel',help='Preview cancellation or explicitly cancel this selection\'s allocations')
     cancel.add_argument('--manifest',type=Path,required=True)
     cancel.add_argument('--execute',action='store_true')
@@ -124,7 +130,7 @@ def emit(value):
 def main(argv=None):
     args=parser().parse_args(argv)
     try:
-        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel','pool-watch','recovery-prepare','recovery-preview','recovery-continue'):
+        if args.command in ('status','worker','run-local','slurm','storage','pool-submit','pool-run','pool-report','pool-cancel','pool-watch','recovery-prepare','recovery-preview','recovery-continue','pool-continue'):
             graph=checked_graph(args.manifest);config=graph['config']
         else:config=configuration(args)
         if args.command=='plan':
@@ -152,6 +158,10 @@ def main(argv=None):
                 progress=lambda row: print('Recovery verification: '+json.dumps(row),file=sys.stderr,flush=True))
             emit(result)
             return 0 if result['valid'] else 2
+        elif args.command=='pool-continue':
+            from .pool_continuation import prepare
+            result=prepare(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute)
+            emit(result)
         elif args.command=='recovery-continue':
             from .stage_adoption import continue_recovery
             result=continue_recovery(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute,
@@ -248,7 +258,7 @@ def main(argv=None):
                 return 0 if result['status']=='complete' else 75
         elif args.command=='pool-report':
             from .pool_report import report,terminal
-            result=report(graph,query_scheduler=args.scheduler)
+            result=report(graph,query_scheduler=args.scheduler,live_only=args.live)
             emit(result) if args.json else print(terminal(result))
         elif args.command=='pool-cancel':
             from .pool_slurm import cancel

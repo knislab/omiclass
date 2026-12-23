@@ -7,6 +7,10 @@ This is preparation only until an explicit `--execute`/`--submit` command below.
 or any other source-dependent Omiclass allocation is active.** Deploy after it
 ends; the new output roots and scratch directory are separate from CLL.
 
+For a run already started on `797d3e3`, follow the
+[verified scheduler continuation](scheduler-continuation.md) instead of rebuilding
+its plan. That procedure preserves completed work and allocation budgets.
+
 ## Plan and resources
 
 The catalogue-only plan contains 18 runnable workflows, all five original seeds,

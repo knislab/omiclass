@@ -25,7 +25,7 @@ def retired(case,monkeypatch):
     from omiclass.train import execution
     monkeypatch.setattr(execution,'_identity',None)
     git=recovery.GitSource(REPO,BEFORE)
-    before={p:hashlib.sha256(git.read(p)).hexdigest() for p in source_inventory(REPO)}
+    before={p:hashlib.sha256(git.read(p)).hexdigest() for p in source_inventory(REPO) if p in git.entries}
     target=case['target'];target['source_manifest']=before
     original=target['nodes'][0]
     fresh=dict(original,id='new-classification',key='new-classification',task='fresh-standalone')
@@ -153,7 +153,7 @@ def test_continuation_verifies_new_classification_with_rebound_prepared_paths(re
     with activate(graph['config']):record['job']=adoption.rebind_job(plan,record['job'])
     atomic(request,record);row['artifacts']['request.json']=sha256(request);atomic(receipt,row)
     git=recovery.GitSource(REPO,BEFORE)
-    graph['source_manifest']={p:hashlib.sha256(git.read(p)).hexdigest() for p in source_inventory(REPO)}
+    graph['source_manifest']={p:hashlib.sha256(git.read(p)).hexdigest() for p in source_inventory(REPO) if p in git.entries}
     old_binding=graph['config']['recovery'];certificate=read(old_binding['manifest'])
     index=read(certificate['index']['path']);index['target_nodes'][node['id']]=node
     atomic(certificate['index']['path'],index);certificate['index']['sha256']=sha256(certificate['index']['path'])

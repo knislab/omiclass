@@ -1,0 +1,146 @@
+"""Verified same-root continuation after explicitly reviewed scheduler repairs.
+
+Scientific nodes, fitting implementation, dependency locks, paths and producer
+receipts stay unchanged. Only a new certificate and plan are published.
+"""
+from contextlib import ExitStack
+import copy
+import fcntl
+import hashlib
+from pathlib import Path
+
+from .io import atomic,identity,read,sha256
+from .pool_verify import generation
+
+FORMAT='omiclass-scheduler-continuation-v1'
+ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
+    'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
+    'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption')}
+_certificates={}
+
+
+def certificate(graph):
+    binding=graph['config'].get('continuation')
+    if not binding:raise ValueError('No scheduler continuation certificate')
+    from omiclass.utils.artifacts import cached_checksum
+    if cached_checksum(binding['manifest'])!=binding['sha256']:raise ValueError('Continuation certificate changed')
+    key=(binding['manifest'],binding['sha256'])
+    if key not in _certificates:
+        doc=read(binding['manifest'])
+        if doc.get('format')!=FORMAT:raise ValueError('Unknown scheduler continuation format')
+        _certificates.clear();_certificates[key]=doc
+    doc=_certificates[key]
+    return doc
+
+
+def historical_completion(graph,node,path,record):
+    doc=certificate(graph)
+    expected=doc['completed'].get(node['id'])
+    if not expected or record.get('source_identity')!=doc['producer_source_identity']:return False
+    from omiclass.utils.artifacts import cached_checksum
+    return cached_checksum(path)==expected
+
+
+def guard(graph):
+    doc=certificate(graph)
+    config={k:v for k,v in graph['config'].items() if k not in {'continuation','_config_path'}}
+    if identity(config)!=doc['config_identity'] or identity(graph['nodes'])!=doc['nodes_identity']:
+        raise ValueError('Continuation scientific graph or runtime configuration differs')
+    if graph.get('source_manifest')!=doc['target_source']:raise ValueError('Continuation target source differs')
+    from .provenance import source_inventory,runtime_identity
+    if source_inventory(graph['config']['source_root'])!=doc['target_source']:
+        raise ValueError('Source changed after scheduler continuation')
+    if runtime_identity(graph['config'])!=doc['runtime']:raise ValueError('Continuation dependency runtime differs')
+    from .recovery import GitSource
+    GitSource(**doc['producer_git']).verify(doc['producer_source'])
+    from omiclass.utils.artifacts import cached_checksum
+    for path,row in doc['files'].items():
+        if generation(path)!=tuple(row['generation']) and cached_checksum(path)!=row['sha256']:
+            raise ValueError('Continuation artifact changed: '+path)
+
+
+def prepare(source_graph,destination,*,source_commit,execute=False):
+    from .provenance import source_inventory,runtime_identity
+    from .recovery import GitSource,legacy_functions
+    from .pool_queue import directory,execution_identity
+    from .pool_index import scope
+    from .config import activate
+    old=read(source_graph)
+    if old.get('identity')!=identity({k:v for k,v in old.items() if k!='identity'}):
+        raise ValueError('Producer plan identity differs')
+    if old['config'].get('recovery') or old['config'].get('continuation'):
+        raise ValueError('Use the original non-recovered producer plan for this scheduler continuation')
+    git=GitSource(old['config']['source_root'],source_commit);before=old.get('source_manifest',{})
+    if not before:raise ValueError('Producer plan has no source checksums')
+    git.verify(before)
+    after=source_inventory(old['config']['source_root'])
+    changed={p for p in set(before)|set(after) if before.get(p)!=after.get(p)}
+    if changed-ALLOWED:raise ValueError('Unreviewed scheduler source changes: '+', '.join(sorted(changed-ALLOWED)))
+    for name in ('conda-explicit.txt','pip-requirements.txt','manifest.json'):
+        relative='installation/locks/linux-64/'+name
+        if hashlib.sha256(git.read(relative)).hexdigest()!=sha256(Path(old['config']['source_root'])/relative):
+            raise ValueError('Dependency locks differ')
+    target=copy.deepcopy(old);target['source_manifest']=after
+    destination=Path(destination).resolve()
+    if destination.exists():raise ValueError('Continuation destination already exists; use its saved plan or a new child directory')
+    root=Path(old['config']['roots']['intermediates']).resolve()
+    if not destination.is_relative_to(root) or destination==root:
+        raise ValueError('Publish scheduler continuation beneath the existing intermediates root')
+    completed={};files={};states={};runtime=None
+    with ExitStack() as stack:
+        # Refuse live supervisors, dispatchers and workers. Never steal locks.
+        pool=directory(old)
+        paths=[pool/('supervisor-'+execution_identity(old)+'.lock'),
+               Path(old['config']['roots']['results'])/'.lifecycle.lock',pool/'admission.lock']
+        for path in [*paths,*sorted((pool/'claims').glob('*.lock'))]:
+            if not path.exists():continue
+            stream=stack.enter_context(path.open('rb'))
+            try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:raise ValueError('Active scheduler/worker; drain allocations before continuation') from exc
+        for path in (pool/'allocations').glob('*/status.json'):
+            if read(path).get('status') in {'running','draining'}:
+                raise ValueError('Allocation reports active; wait for a graceful shutdown')
+        with activate(old['config']),scope(old) as index:
+            from omiclass.train.execution import source_identity
+            if source_identity()!=legacy_functions(git)['source_identity']():
+                raise ValueError('Scientific checkpoint implementation/library identity differs')
+            runtime=runtime_identity(old['config']);index.runtime=runtime
+            snapshot=index.snapshot.refresh()
+            for key,record in snapshot.states.items():
+                if record.get('status')!='complete':continue
+                if key not in snapshot.done:raise ValueError('Completed stage failed integrity verification: '+key)
+                if any(dep not in snapshot.done for dep in index.nodes[key]['dependencies']):
+                    raise ValueError('Completed stage has an incompatible/missing dependency: '+key)
+                path=Path(old['config']['roots']['results'])/'.execution'/old['config']['run_tag']/identity(key)/'state.json'
+                completed[key]=index.verification.checksum(path)
+                entry=index.verification.entries[key]
+                witnesses=dict(entry[2]);witnesses[str(path)]=generation(path)
+                for name,digest in index.nodes[key].get('inputs',{}).items():
+                    if index.verification.checksum(name)!=digest:raise ValueError('Scientific input changed: '+name)
+                    witnesses[name]=generation(name)
+                if record.get('result',{}).get('context'):
+                    context=read(record['result']['context'])
+                    for name,row in context.get('source_identities',{}).items():
+                        if row.get('sha256') and index.verification.checksum(name)!=row['sha256']:
+                            raise ValueError('Prepared source input changed: '+name)
+                        witnesses[name]=generation(name)
+                for name,version in witnesses.items():
+                    if version is None or Path(name).is_dir():continue
+                    files[name]=dict(generation=version,sha256=index.verification.checksum(name))
+            report=dict(valid=True,total_stages=len(old['nodes']),verified_completed=len(completed),
+                remaining_stages=len(old['nodes'])-len(completed),verified_files=len(files),
+                source_commit=git.commit,checkpoints_unchanged=True,scientific_work_executed=False,
+                changed_source_files=sorted(changed))
+            if not execute:return report
+            doc=dict(format=FORMAT,producer_git=git.descriptor(),producer_source=before,
+                producer_source_identity=identity(before),target_source=after,runtime=runtime,
+                execution_identity=execution_identity(old),nodes_identity=identity(old['nodes']),
+                config_identity=identity({k:v for k,v in old['config'].items() if k not in {'continuation','_config_path'}}),
+                producer_plan=dict(path=str(Path(source_graph).resolve()),sha256=sha256(source_graph)),
+                completed=completed,files=files,report=report)
+            destination.mkdir(parents=True,exist_ok=False)
+            atomic(destination/'continuation.json',doc)
+            target['config']['continuation']=dict(manifest=str(destination/'continuation.json'),sha256=sha256(destination/'continuation.json'))
+            target['identity']=identity({k:v for k,v in target.items() if k!='identity'})
+            atomic(destination/'continued.plan.json',target)
+            return dict(report,manifest=str(destination/'continued.plan.json'))

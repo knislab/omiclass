@@ -39,7 +39,7 @@ def load(path=None, overrides=None, environ=None):
     data = dict(version=1, roots={name: str(work / name) for name in ROOTS},
                 run_tag='biu_fresh_v1', retention='resume', source_root=str(source_root()),
                 commands={}, producer_ids={}, resources={}, runtime='local', images={},
-                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto', pool={}, recovery=None)
+                rscript='Rscript', r_library=None, bert_python=None, hardlinks='auto', pool={}, recovery=None,continuation=None)
     from omiclass.utils.native import settings
     native = settings()
     if native:
@@ -81,6 +81,12 @@ def load(path=None, overrides=None, environ=None):
                 not Path(recovery['manifest']).is_absolute() or not isinstance(recovery['sha256'],str) or
                 len(recovery['sha256'])!=64 or any(c not in '0123456789abcdef' for c in recovery['sha256'])):
             raise ValueError('Recovery requires an absolute manifest and a SHA-256 digest')
+    continuation=data.get('continuation')
+    if continuation is not None:
+        if (not isinstance(continuation,dict) or set(continuation)!={'manifest','sha256'} or
+                not Path(continuation['manifest']).is_absolute() or not isinstance(continuation['sha256'],str) or
+                len(continuation['sha256'])!=64 or any(c not in '0123456789abcdef' for c in continuation['sha256'])):
+            raise ValueError('Continuation requires an absolute manifest and a SHA-256 digest')
     tag = data['run_tag']
     if not tag or not tag.replace('_', '').replace('-', '').isalnum():
         raise ValueError('run_tag must contain letters, numbers, hyphens or underscores')
