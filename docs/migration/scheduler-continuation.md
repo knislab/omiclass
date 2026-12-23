@@ -105,9 +105,14 @@ Wait for graceful exit, which may take several minutes with the old scheduler.
 Committed search/fold/candidate units remain; an uncommitted in-flight fit may
 repeat. Do not refresh shared code/environment while **any** allocation using
 them remains active, including CLL if it is still running. Continuation refuses
-live supervisor/worker locks and active allocation reports. It never clears
-those locks or fabricates shutdown evidence; a stale active report after a hard
-kill needs separate scheduler/liveness review.
+live supervisor/worker locks. Stale running/draining reports after a hard kill
+can be reconciled only when matching submitted job IDs, names and ownership have
+terminal Slurm allocation/step accounting, and this benchmark is absent from
+`squeue` both before and after verification. Unavailable or ambiguous accounting
+fails closed. Terminal evidence is saved in the new certificate; old reports and
+allocation-budget records are never rewritten. Claims are probed one descriptor
+at a time while supervisor, lifecycle and admission locks stay exclusive, so
+thousands of historical claim files do not require increasing `ulimit -Sn`.
 
 ## Update and verify continuation (login node, no allocation)
 

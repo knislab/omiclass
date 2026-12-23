@@ -8,6 +8,10 @@ import copy
 import fcntl
 import hashlib
 from pathlib import Path
+import os
+import pwd
+import subprocess
+from datetime import datetime,timezone
 
 from .io import atomic,identity,read,sha256
 from .pool_verify import generation
@@ -17,6 +21,70 @@ ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
     'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
     'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption')}
 _certificates={}
+TERMINAL={'CANCELLED','COMPLETED','FAILED','TIMEOUT','OUT_OF_MEMORY','NODE_FAIL','BOOT_FAIL','DEADLINE','REVOKED'}
+
+
+def _queue_clear(jobs,names,runner):
+    user=pwd.getpwuid(os.getuid()).pw_name
+    result=runner(['squeue','--noheader','--user='+user,'--format=%A|%j|%u'],
+        capture_output=True,text=True,check=True,timeout=30)
+    for line in result.stdout.splitlines():
+        if not line.strip():continue
+        fields=line.strip().split('|')
+        if len(fields)!=3:raise ValueError('Unreadable Slurm queue; cannot reconcile allocations')
+        if fields[0] in jobs or fields[1] in names:
+            raise ValueError('Benchmark allocation is still queued or active: '+fields[0])
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _terminal_reports(graph,paths,runner):
+    """Require owned, identity-bound terminal accounting; never edit old reports."""
+    from .pool_queue import directory,allocation_name
+    jobs={}
+    for path in (directory(graph)/'submissions').glob('submission-*/submission.json'):
+        record=read(path)
+        if record.get('graph_identity')!=graph['identity']:continue
+        for row in record.get('jobs',[]):
+            job=str(row['job_id']);pool=row['pool']
+            if not job.isdigit() or pool not in graph['config']['pool']['pools']:
+                raise ValueError('Invalid submitted allocation identity')
+            if job in jobs and jobs[job]!=pool:raise ValueError('Ambiguous submitted allocation identity')
+            jobs[job]=pool
+    reports=[]
+    for path in paths:
+        row=read(path);job=str(row.get('allocation_id',''))
+        if job not in jobs or row.get('pool')!=jobs[job]:
+            raise ValueError('Active allocation report has no matching submitted Slurm job: '+str(path))
+        reports.append(dict(path=str(path),sha256=sha256(path),job_id=job,pool=jobs[job]))
+    names={allocation_name(graph,name) for name in graph['config']['pool']['pools']}
+    user=pwd.getpwuid(os.getuid()).pw_name
+    try:
+        checked=_queue_clear(jobs,names,runner)
+        result=runner(['sacct','--noheader','--parsable2','--duplicates','--jobs='+','.join(sorted(jobs)),
+            '--format=JobIDRaw,JobName%128,User%64,State%64,ExitCode,ElapsedRaw,End'],
+            capture_output=True,text=True,check=True,timeout=30)
+    except (OSError,subprocess.SubprocessError) as exc:
+        raise ValueError('Cannot verify terminal Slurm allocations; reconciliation refused') from exc
+    accounting=[];seen=set()
+    for line in result.stdout.splitlines():
+        if not line.strip():continue
+        fields=line.strip().split('|')
+        if len(fields)==8 and fields[-1]=='':fields.pop()
+        if len(fields)!=7:raise ValueError('Unreadable Slurm accounting; reconciliation refused')
+        job,name,owner,state,exitcode,elapsed,end=fields;allocation=job.split('.',1)[0]
+        if allocation not in jobs:raise ValueError('Unexpected Slurm accounting identity: '+job)
+        if job==allocation:
+            if name!=allocation_name(graph,jobs[job]) or owner!=user:
+                raise ValueError('Slurm allocation name/owner differs: '+job)
+            seen.add(job)
+        elif owner not in ('',user):raise ValueError('Slurm step owner differs: '+job)
+        state=(state.split() or [''])[0].split('+')[0]
+        if state not in TERMINAL or not elapsed.isdigit() or end in ('','Unknown','None'):
+            raise ValueError('Slurm allocation/step is not verifiably terminal: '+job)
+        accounting.append(dict(job_id=job,name=name,user=owner,state=state,exit_code=exitcode,
+            elapsed_seconds=int(elapsed),end=end))
+    if seen!=set(jobs):raise ValueError('Missing Slurm allocation accounting; reconciliation refused')
+    return dict(reports=reports,accounting=accounting,queue_checks=[checked]),jobs,names
 
 
 def certificate(graph):
@@ -59,7 +127,7 @@ def guard(graph):
             raise ValueError('Continuation artifact changed: '+path)
 
 
-def prepare(source_graph,destination,*,source_commit,execute=False):
+def prepare(source_graph,destination,*,source_commit,execute=False,runner=None):
     from .provenance import source_inventory,runtime_identity
     from .recovery import GitSource,legacy_functions
     from .pool_queue import directory,execution_identity
@@ -92,14 +160,25 @@ def prepare(source_graph,destination,*,source_commit,execute=False):
         pool=directory(old)
         paths=[pool/('supervisor-'+execution_identity(old)+'.lock'),
                Path(old['config']['roots']['results'])/'.lifecycle.lock',pool/'admission.lock']
-        for path in [*paths,*sorted((pool/'claims').glob('*.lock'))]:
+        for path in paths:
             if not path.exists():continue
             stream=stack.enter_context(path.open('rb'))
             try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
             except BlockingIOError as exc:raise ValueError('Active scheduler/worker; drain allocations before continuation') from exc
-        for path in (pool/'allocations').glob('*/status.json'):
-            if read(path).get('status') in {'running','draining'}:
-                raise ValueError('Allocation reports active; wait for a graceful shutdown')
+        # Holding admission and lifecycle locks prevents new legitimate claims.
+        # Probe each inherited owner sequentially instead of retaining thousands
+        # of FDs. Existing live workers still veto continuation immediately.
+        claims=sorted((pool/'claims').glob('*.lock'))
+        if claims and not (pool/'admission.lock').is_file():
+            raise ValueError('Missing admission lock; cannot safely probe worker claims')
+        for path in claims:
+            with path.open('rb') as stream:
+                try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                except BlockingIOError as exc:raise ValueError('Active scheduler/worker; drain allocations before continuation') from exc
+        active=[path for path in (pool/'allocations').glob('*/status.json')
+                if read(path).get('status') in {'running','draining'}]
+        reconciliation=None;run=runner or subprocess.run
+        if active:reconciliation,jobs,names=_terminal_reports(old,active,run)
         with activate(old['config']),scope(old) as index:
             from omiclass.train.execution import source_identity
             if source_identity()!=legacy_functions(git)['source_identity']():
@@ -127,10 +206,17 @@ def prepare(source_graph,destination,*,source_commit,execute=False):
                 for name,version in witnesses.items():
                     if version is None or Path(name).is_dir():continue
                     files[name]=dict(generation=version,sha256=index.verification.checksum(name))
+            if reconciliation:
+                try:reconciliation['queue_checks'].append(_queue_clear(jobs,names,run))
+                except (OSError,subprocess.SubprocessError) as exc:
+                    raise ValueError('Cannot recheck Slurm queue; reconciliation refused') from exc
+                for row in reconciliation['reports']:
+                    if sha256(row['path'])!=row['sha256']:raise ValueError('Allocation report changed during reconciliation')
+                    files[row['path']]=dict(generation=generation(row['path']),sha256=row['sha256'])
             report=dict(valid=True,total_stages=len(old['nodes']),verified_completed=len(completed),
                 remaining_stages=len(old['nodes'])-len(completed),verified_files=len(files),
                 source_commit=git.commit,checkpoints_unchanged=True,scientific_work_executed=False,
-                changed_source_files=sorted(changed))
+                changed_source_files=sorted(changed),reconciled_allocations=len(active))
             if not execute:return report
             doc=dict(format=FORMAT,producer_git=git.descriptor(),producer_source=before,
                 producer_source_identity=identity(before),target_source=after,runtime=runtime,
@@ -138,6 +224,7 @@ def prepare(source_graph,destination,*,source_commit,execute=False):
                 config_identity=identity({k:v for k,v in old['config'].items() if k not in {'continuation','_config_path'}}),
                 producer_plan=dict(path=str(Path(source_graph).resolve()),sha256=sha256(source_graph)),
                 completed=completed,files=files,report=report)
+            if reconciliation:doc['terminal_reconciliation']=reconciliation
             destination.mkdir(parents=True,exist_ok=False)
             atomic(destination/'continuation.json',doc)
             target['config']['continuation']=dict(manifest=str(destination/'continuation.json'),sha256=sha256(destination/'continuation.json'))
