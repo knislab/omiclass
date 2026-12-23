@@ -50,6 +50,7 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
         unknown=set(requested)-set(data['tasks'])
         if unknown:raise ValueError('Unknown workflows: '+str(sorted(unknown)))
         from _shared.third_cohort import SOURCES,target_spec
+        from _shared.catalogue import benchmark_scope
         if prediction_only and (not tasks or any(t not in SOURCES for t in requested)):
             raise ValueError('--prediction-only requires explicit third-cohort workflows')
         # Prediction-only requests bring in their exact source fits as dependencies.
@@ -105,15 +106,18 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
                             lane=job['lane'],classifier=job['classifier'],reasons=reasons)
                     class_nodes[(task,seed,job['id'])]=cls
                 for group,jobs in groups.items():
-                    required=[j for j in plan['jobs'] if j['comparison_group']==group]
+                    jobs=[j for j in jobs if benchmark_scope(task,j['id'])=='primary']
+                    required=[j for j in plan['jobs'] if j['comparison_group']==group and benchmark_scope(task,j['id'])=='primary']
                     complete=set(j['id'] for j in jobs)==set(j['id'] for j in required)
                     if not complete:
                         omitted.append(dict(task=task,seed=seed,group=group,reason='Partial classifier selection; no cross-family winner declared'))
                         continue
-                    compare_nodes[(task,seed,group)]=add('compare',task,seed,group,
+                    primary={'benchmark_primary':True} if group=='expression__none' else {}
+                    key=group+'__benchmark' if primary else group
+                    compare_nodes[(task,seed,group)]=add('compare',task,seed,key,
                         [class_nodes[(task,seed,j['id'])] for j in jobs],
                         lane=jobs[0]['lane'],configuration_ids=[j['id'] for j in required],
-                        seed_root=plan['seed_root'],partial_selection=not complete)
+                        seed_root=plan['seed_root'],partial_selection=not complete,**primary)
         for target in requested:
             if target not in SOURCES:continue
             spec=target_spec(target,data['tasks'][target])
@@ -170,5 +174,8 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
                          set(requested)==set(data['tasks']) and set(seeds)==set(SEEDS),
                      selectors=dict(lanes=lanes,backends=backends,classifiers=classifiers,
                                     configurations=configurations,stages=stages))
+        payload['benchmark_policy']=dict(excluded_configuration='expression__none__omiclass',
+            supplementary_workflow='cll/internal',supplementary_stage_ids=[n['id'] for n in nodes
+                if n['stage']=='classify' and benchmark_scope(n['task'],n['key'])=='supplementary'])
         payload['identity']=identity(payload)
         return payload

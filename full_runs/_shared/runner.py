@@ -64,6 +64,11 @@ def status(plan, expected_fingerprints, *, verify=True, errors=None, blocked=Non
     runnable={lane:[key for key in ids if key not in blocked] for lane,ids in plan['expected'].items()}
     runnable_complete={lane:verify and shared_verified and not errors and set(ids).issubset(completed_set)
                        for lane,ids in runnable.items()}
+    from .catalogue import benchmark_scope
+    primary={lane:[key for key in ids if benchmark_scope(plan['task'],key)=='primary']
+             for lane,ids in plan['expected'].items()}
+    primary_complete={lane:verify and shared_verified and not errors and set(ids).issubset(completed_set)
+                      for lane,ids in primary.items()}
     return dict(schema_version=1,task=plan['task'],seed=plan['seed'],updated_at=now(),
         expected_configurations=plan['expected'],completed_configurations=completed,
         failed_configurations=failed,missing_configurations=missing,invalid_records=invalid,
@@ -72,6 +77,8 @@ def status(plan, expected_fingerprints, *, verify=True, errors=None, blocked=Non
         cpu_runnable_complete=runnable_complete['cpu'],gpu_runnable_complete=runnable_complete['gpu'],
         runnable_subset_complete=all(runnable_complete.values()) and not errors,
         cpu_complete=lane_complete['cpu'],gpu_complete=lane_complete['gpu'],
+        cpu_primary_complete=primary_complete['cpu'],gpu_primary_complete=primary_complete['gpu'],
+        primary_expected_configurations=primary,
         entire_seed_complete=all(lane_complete.values()) and not errors,
         artifacts_fully_reverified=verify,shared_inputs_verified=shared_verified,
         exclusions=plan['exclusions'],runner_errors=errors)
@@ -234,6 +241,11 @@ def dry_run(plan, lane, schema=False):
         seed_exceptions=plan['seed_exceptions'],cache_policy=plan['cache_policy'],
         schema_validation='passed' if schema and not errors else 'failed' if errors else 'not requested; use --validate-schema',
         schema_errors=errors,configurations=calls)
+    supplementary=int(plan['task']=='cll/internal' and lane=='cpu' and any(
+        j['id'] in ('expression__none','expression__none__omiclass') and 'omiclass' in j.get('classifiers',[])
+        for j in plan['jobs']))
+    output.update(primary_classification_configurations=output['classification_configurations']-supplementary,
+        supplementary_classification_configurations=supplementary)
     print(json.dumps(output,indent=2,ensure_ascii=False))
     return 1 if errors else 0
 

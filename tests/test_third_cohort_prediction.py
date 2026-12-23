@@ -22,7 +22,7 @@ def test_graph_covers_each_source_configuration_and_seed_once():
     for task in SOURCES:
         for seed in SEEDS:
             plan=build_prediction_plan(task,seed,2)
-            assert len(plan['jobs'])==332 and len({j['id'] for j in plan['jobs']})==332
+            assert len(plan['jobs'])==330 and len({j['id'] for j in plan['jobs']})==330
             for source in SOURCES[task]:
                 expected={j['id'] for j in build_plan(source,seed,1)['jobs']}
                 observed={j['source_configuration'] for j in plan['jobs'] if j['source_workflow']==source}

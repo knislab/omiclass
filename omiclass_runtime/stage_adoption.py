@@ -603,7 +603,9 @@ def continue_recovery(source_graph,destination,*,source_commit,execute=False,pro
     data=read(index['path'])
     target=copy.deepcopy(old);target['source_manifest']=source_inventory(target['config']['source_root'])
     target['identity']=identity({k:v for k,v in target.items() if k!='identity'})
-    allowed={'omiclass_runtime/recovery.py','omiclass_runtime/stage_adoption.py','omiclass_runtime/cli.py'}
+    allowed={'omiclass_runtime/recovery.py','omiclass_runtime/stage_adoption.py','omiclass_runtime/cli.py',
+             'full_runs/_shared/catalogue.py','full_runs/_shared/runner.py','full_runs/model_runner.py',
+             'omiclass_runtime/graph.py','omiclass_runtime/stages.py','omiclass_runtime/status.py'}
     with ExitStack() as stack:
         # Existing stage locks are authoritative even if a dispatcher crashed.
         paths=[Path(old['config']['roots']['results'])/'.lifecycle.lock',directory(old)/'admission.lock']

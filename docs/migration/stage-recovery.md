@@ -178,7 +178,8 @@ framework and use `recovery-continue` against the actual recovered run, rather
 than preparing again from only the original 560 completions. Continuation:
 
 - Permits only the reviewed changes to `recovery.py`, `stage_adoption.py` and
-  `cli.py`; it verifies the producer Git commit, scientific source/catalogues,
+  `cli.py`, plus the reviewed benchmark planning/reporting policy files;
+  it verifies the producer Git commit, scientific source/catalogues,
   dependency locks, libraries and unchanged nodes, paths and runtime settings.
 - Rechecks inherited completions plus every newly completed stage, including
   actual rebound classifier requests, receipts, predictions, exports and frozen
@@ -190,6 +191,14 @@ than preparing again from only the original 560 completions. Continuation:
   their history without pinning mutable retry-state files as immutable inputs.
 - Refuses live lifecycle/claim locks and running/draining allocation reports.
   It never cancels, trains or submits jobs.
+
+The [raw-expression benchmark exclusion](../benchmark-policy.md) retains the complete historical CLL
+training plan unchanged, including all five supplementary Omiclass runs. Existing
+705-stage plans can continue through `recovery-continue`; do not rebuild an
+active recovery graph just to apply a reporting policy. New benchmark plans
+give the primary three-family comparison its own output key and exclude the
+supplementary candidate from its dependencies. Old comparison results and all
+training checkpoints remain intact.
 
 ```bash
 # Only after the old allocations have ended and the fixed framework is installed.

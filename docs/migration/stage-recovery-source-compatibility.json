@@ -1,5 +1,7 @@
 [
+  "full_runs/_shared/catalogue.py",
   "full_runs/_shared/inputs.py",
+  "full_runs/_shared/runner.py",
   "full_runs/model_runner.py",
   "full_runs/tools/bulkrnabert_cuda_python.py",
   "omiclass/features/bulkformer_reduction.py",

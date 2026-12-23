@@ -141,6 +141,7 @@ def main(argv=None):
                 emit(dict(identity=graph['identity'],nodes=len(graph['nodes']),
                     stages=dict(Counter(n['stage'] for n in graph['nodes'])),
                     availability=dict(Counter(n['availability'] for n in graph['nodes'])),
+                    benchmark_policy=graph['benchmark_policy'],
                     tasks=graph['tasks'],seeds=graph['seeds'],manifest=str(args.output) if args.output else None))
         elif args.command=='recovery-prepare':
             from .stage_adoption import prepare

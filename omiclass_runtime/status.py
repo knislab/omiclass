@@ -93,7 +93,7 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         if record.get('slurm_job_id'):ids.append(record['slurm_job_id'])
         records.append((node,directory,record))
     scheduler=scheduler if scheduler is not None else scheduler_states(ids) if query_scheduler else {}
-    counts=Counter();workflow=defaultdict(Counter);seeds=defaultdict(Counter);stages=defaultdict(Counter)
+    counts=Counter();workflow=defaultdict(Counter);seeds=defaultdict(Counter);stages=defaultdict(Counter);scopes=defaultdict(Counter)
     rows=[]
     for node,directory,record in records:
         status=record.get('status','pending')
@@ -126,6 +126,12 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         row=dict(id=node['id'],task=node['task'],seed=node['seed'],stage=node['stage'],backend=node['backend'],
                  status=status,reasons=node['reasons']+([record['reason']] if record.get('reason') else []),
                  slurm_job_id=scheduler_id,accounting=accounting)
+        raw_scope=(
+            node['stage']=='classify' and node['key']=='expression__none__omiclass' or
+            node['stage']=='compare' and node['key']=='expression__none' or
+            node['stage']=='predict' and node.get('source_job',{}).get('id')=='expression__none__omiclass')
+        scope=('supplementary' if node['task']=='cll/internal' else 'excluded') if raw_scope else 'primary'
+        row['benchmark_scope']=scope;scopes[scope][status]+=1
         if record.get('adoption'):row['adoption']=record['adoption']
         measurements=directory/'measurements.json'
         if measurements.is_file():row['measurements']=read(measurements)
@@ -142,7 +148,8 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         entire_requested_graph_complete=bool(total) and counts['complete']==total,
         full_benchmark_selected=graph.get('complete_requested_graph',False),
         by_workflow={k:dict(v) for k,v in workflow.items()},by_seed={k:dict(v) for k,v in seeds.items()},
-        by_stage={k:dict(v) for k,v in stages.items()},nodes=rows,
+        by_stage={k:dict(v) for k,v in stages.items()},by_benchmark_scope={k:dict(v) for k,v in scopes.items()},nodes=rows,
+        primary_benchmark_complete=bool(scopes['primary']) and all(r['status']=='complete' for r in rows if r['benchmark_scope']=='primary'),
         requires_attention=[r['id'] for r in rows if r['status'] in ('failed','interrupted','invalid','stale_or_unverified')])
     if storage:
         from .storage import report

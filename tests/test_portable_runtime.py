@@ -41,8 +41,8 @@ def test_full_graph_all_workflows_seeds_and_cpu_consumers(config):
     from omiclass_runtime.graph import build
     graph=build(config)
     assert len(graph['tasks'])==23 and graph['seeds']==[11,61,73,80,89]
-    assert sum(n['stage']=='classify' for n in graph['nodes'])==16600
-    assert sum(n['stage']=='predict' for n in graph['nodes'])==4980
+    assert sum(n['stage']=='classify' for n in graph['nodes'])==16505
+    assert sum(n['stage']=='predict' for n in graph['nodes'])==4950
     ids={n['id'] for n in graph['nodes']}
     assert all(set(n['dependencies'])<=ids for n in graph['nodes'])
     assert all(n['backend']=='cpu' for n in graph['nodes'] if n['stage'] in ('classify','predict'))

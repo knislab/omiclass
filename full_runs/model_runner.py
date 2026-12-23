@@ -302,13 +302,17 @@ def run_jobs(plan, lane, expected, context, lane_lock, blocked, limit, implement
     return outcomes
 
 
-def comparisons(plan, lane, completed, *, receipt_paths=None, resolve=None):
+def comparisons(plan, lane, completed, *, receipt_paths=None, resolve=None, primary_only=True):
     """Restore the original cross-family choice using only training CV scores."""
     groups = {}
     resolve=resolve or Path
+    from _shared.catalogue import benchmark_scope
     for job in plan['jobs']:
         if job['lane'] == lane:
-            groups.setdefault(job['comparison_group'], []).append(job)
+            if primary_only and benchmark_scope(plan.get('task'),job['id'])!='primary':continue
+            group=job['comparison_group']
+            if primary_only and group=='expression__none':group+='__benchmark'
+            groups.setdefault(group, []).append(job)
     reports = {}
     for name, jobs in groups.items():
         missing = [job['id'] for job in jobs if job['id'] not in completed]
@@ -474,11 +478,12 @@ def _run_seed(task, lane, args):
                     (compatibility and sha256(compatibility) != compatibility_hash)):
                 errors.append('Inputs or implementation changed during execution; seed is not certified complete')
             report = legacy.update_status(plan, expected, verify=True, blocked=blocked, errors=errors)
-            choices = comparisons(plan, lane, set(report['completed_configurations']))
+            choices = comparisons(plan, lane, set(report['completed_configurations']),primary_only=True)
             completion = lane + ('_runnable_complete' if args.runnable_only else '_complete')
             success = all(outcomes) and report[completion] and not errors
             atomic(root / f'{lane}_summary.json', dict(lane=lane, task=task, seed=args.seed,
                 complete=report[lane + '_complete'] and not errors, runnable_subset_complete=report[lane + '_runnable_complete'],
+                primary_complete=report[lane+'_primary_complete'],
                 max_parallel_tasks=limit, per_task_n_jobs=args.within_task_jobs, cpu_budget=budget,
                 comparisons={key: value['status'] for key, value in choices.items()},
                 errors=errors, updated_at=now()))

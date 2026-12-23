@@ -257,6 +257,8 @@ def execute(config,node,directory,cpus):
         from model_runner import comparisons
         from _shared.verification import verify_receipt
         jobs=[j for j in plan['jobs'] if j['id'] in node['configuration_ids']]
+        if {j['id'] for j in jobs}!=set(node['configuration_ids']):
+            raise ValueError('Comparison configurations changed; prepare a current benchmark plan')
         completed=[];adopted_receipts={}
         from .stage_adoption import classification,resolver
         for j in jobs:
@@ -268,7 +270,8 @@ def execute(config,node,directory,cpus):
                 receipt=read(path)
                 if verify_receipt(receipt,receipt.get('fingerprint'))[0]:completed.append(j['id'])
         result=comparisons(dict(plan,jobs=jobs),node['lane'],set(completed),
-                           receipt_paths=adopted_receipts,resolve=resolver().resolve if resolver() else None)[node['key']]
+                           receipt_paths=adopted_receipts,resolve=resolver().resolve if resolver() else None,
+                           primary_only=node.get('benchmark_primary',False))[node['key']]
         if result['status']!='complete':raise ValueError('Comparison requires all original classifier families')
         return result
     job=resolve_job(plan,node['job'])

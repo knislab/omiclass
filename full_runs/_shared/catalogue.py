@@ -9,12 +9,26 @@ from .common import HOME, read, identity
 REPRESENTATIONS = ('full', 'supervised', 'pca', 'supervised_pca')
 CLASSIFIERS = ('mlp', 'mlp_smote', 'svm', 'lr', 'omiclass')
 NATIVE_CLASSIFIERS = ('omiclass', 'mlp', 'svm', 'lr')
+RAW_OMICLASS = 'expression__none__omiclass'
+SUPPLEMENTARY_TASK = 'cll/internal'
 MODELS = ('bulkformer', 'bulkrnabert', 'cellfm_1view', 'cellfm_20view')
 REFERENCE_METHODS = ('frozen_quantile', 'fsva_exact')
 PATH_FIELDS = {'root_dir', 'graph_path', 'graph_weights_path', 'gene_embedding_path',
     'checkpoint_path', 'gene_info_path', 'gene_lengths_path', 'interested_gene_path',
     'vendor_dir', 'checkpoint_directory', 'vocabulary_path', 'python_executable', 'gtf_path',
     'covariates_path', 'control_genes_path', 'rscript_path', 'r_library_path', 'annotation_path', 'gene_mapping_path'}
+
+
+def benchmark_classifiers(task, configuration):
+    if configuration=='expression__none' and task!=SUPPLEMENTARY_TASK:
+        return tuple(name for name in NATIVE_CLASSIFIERS if name!='omiclass')
+    return NATIVE_CLASSIFIERS
+
+
+def benchmark_scope(task, configuration):
+    if configuration==RAW_OMICLASS:
+        return 'supplementary' if task==SUPPLEMENTARY_TASK else 'excluded'
+    return 'primary'
 
 
 def local_annotations(cfg):
@@ -124,12 +138,13 @@ def build_plan(task_key, seed, n_jobs, *, settings=None, run_tag=None):
             if not de:
                 cfg['runtime']['feature_selection']['enabled'] = False
             local_annotations(cfg)
-            cfg['classification'] = dict(classifiers=list(NATIVE_CLASSIFIERS),
+            classifiers=benchmark_classifiers(task_key,job_id)
+            cfg['classification'] = dict(classifiers=list(classifiers),
                 mlp=dict(protocol['article_head'], smote_k_neighbors=5), lr_c_values=protocol['lr']['C'])
             kwargs = dict(cfg, raw_count=True, run_de=de, run_batch=condition=='limma',
                           reuse_split=True, split_json=str(split_path))
             jobs.append(dict(id=job_id, lane='cpu', kind='core', profile=profile,
-                classifiers=list(NATIVE_CLASSIFIERS),
+                classifiers=list(classifiers),
                 condition=condition, expression=str(shared/'expression.csv'), kwargs=kwargs,
                 external=task.get('external') if task['protocol']=='frozen_external' else None))
 
