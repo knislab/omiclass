@@ -178,7 +178,7 @@ framework and use `recovery-continue` against the actual recovered run, rather
 than preparing again from only the original 560 completions. Continuation:
 
 - Permits only the reviewed changes to `recovery.py`, `stage_adoption.py` and
-  `cli.py`, plus the reviewed benchmark planning/reporting policy files;
+  `cli.py`, plus the reviewed benchmark planning/reporting and resource-routing policy files;
   it verifies the producer Git commit, scientific source/catalogues,
   dependency locks, libraries and unchanged nodes, paths and runtime settings.
 - Rechecks inherited completions plus every newly completed stage, including

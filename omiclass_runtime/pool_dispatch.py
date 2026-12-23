@@ -22,7 +22,8 @@ def accepts(pool_name, pool, node, resource):
     kind = 'gpu' if node.get('requires_gpu') else 'cpu'
     requested = resource.get('pool')
     gpu_type = resource.get('gpu_type')
-    return (pool['kind'] == kind and (not requested or requested == pool_name) and
+    candidates=[requested] if isinstance(requested,str) else requested
+    return (pool['kind'] == kind and (not candidates or pool_name in candidates) and
             (not gpu_type or gpu_type == pool.get('allocation', {}).get('gpu_type')))
 
 

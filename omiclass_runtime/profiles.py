@@ -123,6 +123,13 @@ def validate(config):
     for name, p in profiles:
         if not isinstance(p, dict) or set(p) - FIELDS:
             raise ValueError('Unknown resource fields in ' + name + ': ' + str(set(p) - FIELDS))
+        if p.get('pool'):
+            names=[p['pool']] if isinstance(p['pool'],str) else p['pool']
+            if (not isinstance(names,(list,tuple)) or not names or
+                    any(not isinstance(pool,str) or not pool for pool in names) or len(set(names))!=len(names)):
+                raise ValueError('Resource pool must name one pool or a nonempty list of distinct pools')
+            if config.get('pool') and set(names)-set(config['pool'].get('pools',{})):
+                raise ValueError('Unknown resource pool in '+name)
         for key in ('cpus', 'max_concurrent', 'warning_seconds'):
             if key in p and (not isinstance(p[key], int) or (p[key] < (1 if key == 'cpus' else 0) and
                     not (key=='cpus' and p[key]==-1 and not config.get('pool')))):
