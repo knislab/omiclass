@@ -99,3 +99,19 @@ def test_many_claim_locks_need_no_high_descriptor_limit(producer):
         result=prepare(producer['manifest'],producer['destination'],source_commit=PRODUCER)
         assert result['valid'] and result['verified_completed']==1
     finally:resource.setrlimit(resource.RLIMIT_NOFILE,original)
+
+
+def test_successor_reconciles_stale_reports_from_parent_submission(producer):
+    from omiclass_runtime.pool_continuation import _terminal_reports
+    result=prepare(producer['manifest'],producer['destination'],source_commit=PRODUCER,execute=True)
+    graph=read(result['manifest']);pool=directory(graph)
+    atomic(pool/'submissions/submission-parent/submission.json',dict(graph_identity=producer['graph']['identity'],
+        manifest=str(producer['manifest']),jobs=[dict(job_id='101',pool='cpu')]))
+    status=pool/'allocations/parent/status.json'
+    atomic(status,dict(status='running',pool='cpu',allocation_id='101'))
+    user=pwd.getpwuid(os.getuid()).pw_name;name=allocation_name(graph,'cpu')
+    def query(command,**kwargs):
+        return SimpleNamespace(stdout='' if command[0]=='squeue' else
+            f'101|{name}|{user}|CANCELLED|0:9|900|2026-12-23T12:00:00|\n')
+    proof,jobs,_=_terminal_reports(graph,[status],query)
+    assert jobs=={'101':'cpu'} and proof['reports'][0]['job_id']=='101'

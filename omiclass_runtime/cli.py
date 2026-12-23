@@ -295,7 +295,11 @@ def main(argv=None):
                 emit(dict(manifest=str(manifest),**result))
         return 0
     except Exception as exc:
-        print(type(exc).__name__+': '+str(exc),file=sys.stderr)
+        from .shared_fs import stale
+        if stale(exc):
+            import traceback
+            traceback.print_exc()
+        else:print(type(exc).__name__+': '+str(exc),file=sys.stderr)
         return 2
     except __import__('omiclass_runtime.signals',fromlist=['InterruptedRun']).InterruptedRun as exc:
         print(str(exc),file=sys.stderr)

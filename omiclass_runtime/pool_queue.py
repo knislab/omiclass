@@ -12,6 +12,7 @@ from .io import atomic, identity, lock, read
 from .pool_config import settings
 from .profiles import GIB
 from .stages import node_directory
+from .shared_fs import is_file,disk_usage
 
 DURABLE = ('results', 'intermediates', 'artifacts', 'cache', 'checkpoints', 'logs')
 
@@ -100,7 +101,7 @@ def _complete(graph,node,runtime=None,*,checksum=None):
         if record(graph,node) is not None:return True
     from .status import verify_result
     path = node_directory(graph['config'], node) / 'state.json'
-    if not path.is_file():
+    if not is_file(path):
         return False
     try:
         record = read(path)
@@ -117,7 +118,9 @@ def _complete(graph,node,runtime=None,*,checksum=None):
         if record.get('runtime_identity')!=(runtime or runtime_identity(graph['config'])):
             return False
         return verify_result(graph['config'], node, record.get('result', {}),checksum=checksum)
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        from .shared_fs import stale
+        if stale(error):raise
         return False
 
 
@@ -129,6 +132,8 @@ def try_lock(path):
     except BlockingIOError:
         stream.close()
         return None
+    except BaseException:
+        stream.close();raise
     return stream
 
 
@@ -174,7 +179,7 @@ class Queue:
 
     def storage(self, force=False):
         path = self.root / 'storage.json'
-        previous = read(path) if path.is_file() else {}
+        previous = read(path) if is_file(path) else {}
         # Reconciliation is explicit/background, never an admission-time walk.
         if force:
             current = measure_paths([self.config['roots'][k] for k in DURABLE])
@@ -196,7 +201,7 @@ class Queue:
             return False, 'persistent_budget', current
         # Roots may be separate filesystems. All must keep their own headroom;
         # this is filesystem free space, not an inferred user quota.
-        free = min(shutil.disk_usage(self.config['roots'][k]).free for k in DURABLE) if free is None else free
+        free = min(disk_usage(self.config['roots'][k]).free for k in DURABLE) if free is None else free
         if free - outstanding - required < minimum:
             return False, 'persistent_free_space', current
         return True, None, current

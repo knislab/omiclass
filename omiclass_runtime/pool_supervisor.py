@@ -12,10 +12,11 @@ import pwd
 
 from .io import read
 from .pool_config import settings
-from .pool_dispatch import accepts
+from .pool_dispatch import accepts,reservation_signature
 from .pool_queue import Queue, directory, execution_identity, complete, cancel_path,allocation_name
 from .pool_policy import terminal
 from .pool_index import indexed,current,profile
+from .shared_fs import paths,exists
 
 
 def state(graph):
@@ -35,7 +36,7 @@ def state(graph):
 
 def active(graph,runner):
     jobs={}
-    for path in (directory(graph)/'submissions').glob('submission-*/submission.json'):
+    for path in paths(directory(graph)/'submissions','submission-*/submission.json'):
         record=read(path)
         index=current(graph);manifest=record['manifest']
         if index is not None:
@@ -63,6 +64,16 @@ def active(graph,runner):
     return pools
 
 
+def resource_blocked(graph,name,prior,terminal):
+    if prior.get('status')!='resource_blocked':return False
+    snapshot=current(graph).snapshot
+    candidates=sorted(n['id'] for n in graph['nodes'] if n['id'] not in terminal and n['id'] in snapshot.ready and
+        n['id'] not in snapshot.claimed and accepts(name,settings(graph['config'])['pools'][name],n,profile(graph['config'],n)))
+    owners=[snapshot.claims[key] for key in snapshot.claimed if key in snapshot.claims]
+    return (candidates==prior.get('blocked_ready') and
+            reservation_signature(owners,prior.get('hostname'))==prior.get('reservation_signature'))
+
+
 @indexed
 def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=None):
     from .stage_adoption import guard
@@ -87,22 +98,26 @@ def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=
     # independent durable claims. No heartbeat expiry steals a live owner.
     with lock(directory(graph)/('supervisor-'+execution_identity(graph)+'.lock'),blocking=False):
         while time.monotonic()<end:
-            if cancel_path(graph).exists():return dict(status='cancelled')
+            if exists(cancel_path(graph)):return dict(status='cancelled')
             progress=state(graph)
             if not progress['useful']:
                 return dict(status='complete' if not progress['unfinished'] else 'terminal_dependencies',**progress)
             live=active(graph,run);ready=[];exhausted=[]
             blockers={}
             previous={}
-            for path in sorted((directory(graph)/'allocations').glob('*/status.json'),key=lambda p:p.stat().st_mtime_ns):
+            from .pool_verify import generation
+            for path in sorted(paths(directory(graph)/'allocations','*/status.json'),key=lambda p:generation(p)[4]):
                 row=read(path)
                 if row.get('graph_identity')==graph['identity']:previous[row['pool']]=row
             for name in progress['ready_pools']:
                 if name in live:continue
                 if previous.get(name,{}).get('status') in {'unschedulable','persistent_budget','persistent_free_space'}:
                     blockers[name]=previous[name]['status'];continue
+                prior=previous.get(name,{})
+                if resource_blocked(graph,name,prior,progress['terminal']):
+                    blockers[name]='resource_blocked';continue
                 budget=Budget(graph,name,'preview')
-                rows=read(budget.path) if budget.path.exists() else {}
+                rows=read(budget.path) if exists(budget.path) else {}
                 if len(rows)>=budget.cycles or sum(r['charged_seconds'] for r in rows.values())+budget.wall>budget.maximum:
                     exhausted.append(name)
                 else:ready.append(name)

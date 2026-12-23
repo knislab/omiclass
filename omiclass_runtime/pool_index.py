@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .io import identity,read
 from .pool_verify import Verification,generation
+from .shared_fs import paths,exists
 
 _active=ContextVar('omiclass_pool_index',default=None)
 
@@ -107,7 +108,7 @@ class Snapshot:
             for key,row in session(self.graph)['_data']['unfinished'].items():
                 if key in self.index.nodes:self.claims.setdefault(key,row)
             self.inherited_loaded=True
-        for path in (directory(self.graph)/'claims').glob('*.json'):
+        for path in paths(directory(self.graph)/'claims','*.json'):
             stamp=generation(path)
             if self.claim_stamps.get(str(path))==stamp:continue
             row=read(path)
@@ -122,7 +123,7 @@ class Snapshot:
         check=self.index.verification;check.begin();self.changed_claims.clear()
         root=Path(self.graph['config']['roots']['results'])/'.execution'/self.graph['config']['run_tag']
         present=set()
-        for path in root.glob('*/state.json'):
+        for path in paths(root,'*/state.json'):
             key=self.tokens.get(path.parent.name)
             if key is None:continue
             present.add(key);stamp=check.version(path)
@@ -148,7 +149,7 @@ class Snapshot:
         self.records()
         from .pool_queue import directory
         live=directory(self.graph)/'live-index.json';self.claimed.clear()
-        for key,stem in (read(live) if live.exists() else {}).items():
+        for key,stem in (read(live) if exists(live) else {}).items():
             if key not in self.index.nodes:continue
             if stem!=identity(key):raise ValueError('Live claim identity differs')
             path=directory(self.graph)/'claims'/(stem+'.lock')

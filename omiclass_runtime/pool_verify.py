@@ -6,8 +6,10 @@ import threading
 from pathlib import Path
 
 from .io import read,sha256
+from .shared_fs import retry_read,stale,walk_error
 
 
+@retry_read
 def generation(path):
     path=Path(path);s=path.stat()
     return (str(path.resolve()),s.st_dev,s.st_ino,s.st_size,s.st_mtime_ns,s.st_ctime_ns)
@@ -25,9 +27,10 @@ class Verification:
         path=str(path)
         if path not in self.versions:
             try:self.versions[path]=generation(path)
-            except OSError:self.versions[path]=None
+            except FileNotFoundError:self.versions[path]=None
         return self.versions[path]
 
+    @retry_read
     def checksum(self,path):
         path=str(path);before=self.version(path)
         if before is None:raise FileNotFoundError(path)
@@ -47,6 +50,7 @@ class Verification:
         self.digests[key]=value
         return value
 
+    @retry_read
     def witnesses(self,node,record):
         """Track all files and directory discoveries used by verify_result.
 
@@ -87,7 +91,7 @@ class Verification:
                 base=Path(result['receipt']).parent
                 for name in receipt['artifacts']:add(base/name)
             if node['stage'] in {'classify','predict'}:
-                for directory,_,files in os.walk(base):
+                for directory,_,files in os.walk(base,onerror=walk_error):
                     paths.add(str(directory))
                     for name in files:
                         if name in {'shared_cache.json','artifact_dependencies.json','final_artifact_dependencies.json'} or name.endswith('.shared_artifacts.json'):
@@ -140,7 +144,8 @@ class Verification:
                         raise ValueError('Dependency changed during verification')
                     self.entries[key]=(stamp,runtime,witnesses)
                 else:self.entries.pop(key,None)
-            except (OSError,ValueError,KeyError,TypeError):
+            except (OSError,ValueError,KeyError,TypeError) as error:
+                if stale(error):raise
                 value=False;self.entries.pop(key,None)
         self.memo[key]=(stamp,value)
         return value

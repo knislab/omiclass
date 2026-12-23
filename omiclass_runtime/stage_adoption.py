@@ -609,7 +609,7 @@ def continue_recovery(source_graph,destination,*,source_commit,execute=False,pro
              'omiclass_runtime/pool_dispatch.py','omiclass_runtime/profiles.py'}
     allowed.update('omiclass_runtime/'+name+'.py' for name in (
         'pool_index','pool_verify','pool_continuation','pool_queue','pool_policy','pool_slurm',
-        'pool_supervisor','pool_report','config','assets'))
+        'pool_supervisor','pool_report','config','assets','io','shared_fs','storage_ledger','pool_capacity'))
     with ExitStack() as stack:
         # Existing stage locks are authoritative even if a dispatcher crashed.
         paths=[Path(old['config']['roots']['results'])/'.lifecycle.lock',directory(old)/'admission.lock']

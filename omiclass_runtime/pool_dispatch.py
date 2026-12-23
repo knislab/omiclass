@@ -17,6 +17,16 @@ from .profiles import GIB,seconds
 from .pool_index import Index,scope,current,profile,reservation
 from .stages import initialize, node_directory
 from .pool_policy import terminal, fair_order, memory_charge, estimate_remaining
+from .shared_fs import paths,exists,is_file,disk_usage
+
+
+def gpu_key(device,namespace):
+    return ('uuid',device) if device.startswith(('GPU-','MIG-')) else (namespace,device)
+
+
+def reservation_signature(rows,hostname):
+    return identity(sorted((r['node'],r.get('allocation_id'),r.get('cpus',[]),r.get('gpus',[]),
+        r.get('gpu_namespace','host')) for r in rows if r.get('hostname')==hostname))
 
 
 def accepts(pool_name, pool, node, resource):
@@ -37,9 +47,10 @@ def fits(capacity, live, request, *, hostname, allocation_id):
     local = [r for r in live if r.get('hostname') == hostname]
     same = [r for r in local if r.get('allocation_id') == allocation_id]
     busy_cpus = {c for r in local for c in r.get('cpus', [])}
-    busy_gpus = {g for r in local for g in r.get('gpus', [])}
+    busy_gpus = {gpu_key(g,r.get('gpu_namespace',capacity.get('gpu_namespace','host')
+        if r.get('allocation_id')==allocation_id else 'host')) for r in local for g in r.get('gpus', [])}
     cpus = [c for c in capacity['cpus'] if c not in busy_cpus]
-    gpus = [g for g in capacity['gpus'] if g not in busy_gpus]
+    gpus = [g for g in capacity['gpus'] if gpu_key(g,capacity.get('gpu_namespace','host')) not in busy_gpus]
     if len(cpus) < request['cpus'] or len(gpus) < request['gpus']:
         return None
     for key in ('memory', 'scratch'):
@@ -150,7 +161,7 @@ class Dispatcher:
     def history_values(self):
         values = {}
         self.memory_history={}
-        for path in (directory(self.graph) / 'claims').glob('*.json'):
+        for path in paths(directory(self.graph)/'claims','*.json'):
             record = read(path)
             metrics=record.get('metrics',{})
             peak=max(metrics.get('peak_worker_tree_pss_bytes',0),metrics.get('peak_worker_tree_rss_bytes',0))
@@ -192,26 +203,26 @@ class Dispatcher:
         if fits(self.capacity,own,request,hostname=self.hostname,allocation_id=self.allocation_id) is None:
             self.wait_reason='resource_reservations';return None
         cancelled=cancel_path(self.graph)
-        if self.stopping or cancelled.exists() or self.verified(node):return None
+        if self.stopping or exists(cancelled) or self.verified(node):return None
         state_path=node_directory(self.config,node)/'state.json'
         from .pool_verify import generation
-        before=generation(state_path) if state_path.exists() else None
-        available=memory_bounds()[1];scratch_free=shutil.disk_usage(self.local).free
+        before=generation(state_path) if exists(state_path) else None
+        available=memory_bounds()[1];scratch_free=disk_usage(self.local).free
         storage=self.queue.storage()
-        free=min(shutil.disk_usage(self.config['roots'][key]).free for key in
+        free=min(disk_usage(self.config['roots'][key]).free for key in
                  ('results','intermediates','artifacts','cache','checkpoints','logs'))
         with lock(self.queue.root / 'admission.lock'):
-            if self.stopping or cancelled.exists():
+            if self.stopping or exists(cancelled):
                 return None
             journal = try_lock(self.queue.path(node).with_suffix('.lock'))
             if journal is None:
                 return None
             admitted = False
             try:
-                after=generation(state_path) if state_path.exists() else None
+                after=generation(state_path) if exists(state_path) else None
                 if after!=before:return None  # Reverify outside the lock next pass.
                 path = self.queue.path(node).with_suffix('.json')
-                previous = read(path) if path.is_file() else self.records().get(node['id'],{})
+                previous = read(path) if is_file(path) else self.records().get(node['id'],{})
                 prior_memory=previous.get('metrics',{}).get('peak_worker_tree_pss_bytes',0)
                 request['memory']=max(request['memory'],int(prior_memory*1.2))
                 if previous.get('failures', 0) >= int(self.options['max_attempts']):
@@ -231,7 +242,9 @@ class Dispatcher:
                 if request['memory'] > available:
                     self.wait_reason = 'live_memory'; return None
                 minimum_scratch = float(self.pool.get('limits', {}).get('minimum_scratch_free_gib', 0)) * GIB
-                if scratch_free < request['scratch'] + minimum_scratch:
+                promised=sum(max(0,r['reservation']['scratch']-r.get('observed_scratch',0))
+                    for r in live if r.get('hostname')==self.hostname)
+                if scratch_free-promised < request['scratch'] + minimum_scratch:
                     self.wait_reason = 'live_scratch'; return None
                 room, why, _ = self.queue.storage_room(live, request['persistent'],current=storage,free=free)
                 if not room:
@@ -247,6 +260,7 @@ class Dispatcher:
                 row = dict(version=1, node=node['id'], node_identity=identity(node),
                     pool=self.name, dispatcher=self.id, allocation_id=self.allocation_id,
                     hostname=self.hostname, cpus=cpus, gpus=gpus, reservation=request,
+                    gpu_namespace=self.capacity.get('gpu_namespace','host'),
                     group=request['group'], status='claimed', started_at=time.time(),
                     concurrency_tags=request['concurrency_tags'],
                     history_key=history_key(node),task=node['task'],stage=node['stage'],
@@ -497,6 +511,7 @@ class Dispatcher:
         for number in (signal.SIGUSR1, signal.SIGTERM, signal.SIGINT):
             previous[number] = signal.signal(number, stop)
         outcome = 'drained'
+        self.last_activity=time.time()  # Startup verification is not an idle-work interval.
         try:
             while True:
                 self.reap()
@@ -524,7 +539,7 @@ class Dispatcher:
                     self.wait_reason = reason
                     for item in self.running.values():
                         self.warn(item, reason)
-                cancelled = cancel_path(self.graph).exists()
+                cancelled = exists(cancel_path(self.graph))
                 if cancelled or now >= self.deadline-self.options['drain_seconds']:
                     self.stopping = True
                 if cancelled or self.interrupt_at is not None or now >= self.deadline-2*self.options['terminate_seconds']:
@@ -564,9 +579,6 @@ class Dispatcher:
                     # GPU allocations are released when every GPU stage is done,
                     # even while CPU consumers remain. Until then they must wait
                     # for CPU prerequisites, including third-cohort source fits.
-                    timeout = self.options['idle_timeout_seconds']
-                    if timeout and now-self.last_activity >= timeout:
-                        outcome = 'idle_timeout'; break
                     if not room and self.wait_reason!='storage_initializing':
                         outcome = self.wait_reason; break
                     ready = self.ready(pending)
@@ -575,6 +587,11 @@ class Dispatcher:
                             self.resource_estimate(n,'scratch') > self.capacity['scratch'] or
                             reservation(self.config,n)['gpus'] > len(self.capacity['gpus']) for n in ready):
                         outcome = 'unschedulable'; break
+                    timeout = self.options['idle_timeout_seconds']
+                    if timeout and now-self.last_activity >= timeout:
+                        outcome='resource_blocked' if ready and self.wait_reason in {
+                            'resource_reservations','live_memory','live_scratch'} else 'idle_timeout'
+                        break
                     if ready and not any(r.get('node') in {n['id'] for n in pending} for r in self.queue.live()):
                         exhausted=[]
                         for n in ready:
@@ -636,5 +653,8 @@ class Dispatcher:
                       execution_identity=execution_identity(self.graph),graph_identity=self.graph['identity'],
                       remaining=len(self.unfinished()), verified_completed=len(self.done),capacity=self.capacity,
                       terminal_dependencies=self.blocked,wait_reason=self.wait_reason)
+        if outcome=='resource_blocked':
+            result.update(hostname=self.hostname,reservation_signature=reservation_signature(self.queue.live(),self.hostname),
+                blocked_ready=sorted(n['id'] for n in self.ready(self.unfinished())))
         atomic(self.report_dir/'status.json', result)
         return result

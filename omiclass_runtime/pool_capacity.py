@@ -73,6 +73,7 @@ def detect(pool, scratch):
                if d.strip() and d.strip() not in {'-1', 'NoDevFiles'}] if pool['kind'] == 'gpu' else []
     return dict(cpus=cpus, memory=memory, available_memory=available,
                 scratch=scratch_bytes, gpus=devices,
+                gpu_namespace='slurm-job:'+os.environ['SLURM_JOB_ID'] if os.environ.get('SLURM_JOB_ID') else 'host',
                 detected_at=time.time(), memory_scope='host, Slurm and ancestor cgroup minimum')
 
 

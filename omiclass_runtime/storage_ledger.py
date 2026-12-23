@@ -14,6 +14,7 @@ import stat
 from .io import atomic
 from .pool_queue import DURABLE, try_lock
 from .pool_config import settings
+from .shared_fs import retry_read,walk_error
 
 
 class Ledger:
@@ -44,10 +45,11 @@ class Ledger:
         except FileNotFoundError:
             target.pop(str(path),None)
 
+    @retry_read
     def reconcile(self):
         replacement={}
         for key in DURABLE:
-            for base,dirs,names in os.walk(self.queue.config['roots'][key],followlinks=False):
+            for base,dirs,names in os.walk(self.queue.config['roots'][key],followlinks=False,onerror=walk_error):
                 if self.stop.is_set():return False
                 for name in names:
                     if self.stop.is_set():return False
@@ -57,6 +59,7 @@ class Ledger:
         self.last_reconciled=time.time()
         return True
 
+    @retry_read
     def consume(self):
         path=self.queue.root/'storage-events.jsonl'
         if not path.exists():return

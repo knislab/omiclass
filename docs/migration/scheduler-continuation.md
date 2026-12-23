@@ -1,4 +1,4 @@
-# Scheduler continuation from 797d3e3
+# Verified scheduler continuation
 
 This is an operational repair. Scientific nodes, five seeds, CV/search budgets,
 feature selection, calibration, stacking, encoder protocols and fitted-library
@@ -88,7 +88,7 @@ allocations; they do not submit new ones:
 PROJECT=/home/ls/katzm/omiclass_project
 ROOT=/private/knisbacher-lab/omiclass-benchmark
 PY="$PROJECT/envs/omiclass-native/bin/python"
-PLAN="$ROOT/intermediates/plan/benchmark.plan.json"
+PLAN="$ROOT/intermediates/scheduler-v3/continued.plan.json"
 TAG="$("$PY" -I -B -c 'import sys;from omiclass_runtime.io import read;from omiclass_runtime.pool_queue import execution_identity;print(execution_identity(read(sys.argv[1]))[:12])' "$PLAN")"
 for job in $(squeue --noheader --user="$USER" --format='%i|%j|%T' | \
   awk -F'|' -v tag="$TAG" '$2 ~ ("^omiclass-"tag"-") && $3=="PENDING" {print $1}'); do
@@ -124,9 +124,9 @@ PREFIX="$("$PY" -I -B -c 'import json,sys;print(json.load(open(sys.argv[1]))["pr
 "$PY" -I -B tools/install_native.py --prefix "$PREFIX" --resume --refresh-framework
 PY="$PREFIX/bin/python"
 "$PY" -I -B -m omiclass_runtime pool-continue \
-  --manifest "$PLAN" --source-commit 797d3e3 \
-  --destination "$ROOT/intermediates/scheduler-v2" --execute
-PLAN="$ROOT/intermediates/scheduler-v2/continued.plan.json"
+  --manifest "$PLAN" --source-commit b140b0f \
+  --destination "$ROOT/intermediates/scheduler-v4" --execute
+PLAN="$ROOT/intermediates/scheduler-v4/continued.plan.json"
 "$PY" -I -B -m omiclass_runtime pool-submit --manifest "$PLAN"
 ```
 
@@ -141,21 +141,56 @@ outputs are copied. Original state hashes and producer source identities remain
 bound; original allocation budgets and attempt history are retained.
 
 Use a fresh destination child for another preparation attempt; never overwrite a
-certificate. This command starts from the original non-recovered producer plan.
+certificate. These commands continue the active scheduler-v3 producer at b140b0f.
 After continuation, ordinary pauses/resumes use its saved continued plan, without
-re-preparing or updating code. A later source revision requires another explicit
-compatibility review.
+re-preparing or updating code. A later reviewed operational repair can continue
+from that saved plan using the commit that produced it. Parent certificates and
+the exact source identity of each completed stage remain bound; mixed historical
+and newly completed results are not relabeled or recomputed.
+
+## Shared-storage and co-resident GPU reliability
+
+Read-only JSON, checksum, generation, directory-enumeration and storage-inventory
+operations retry `ESTALE` with fresh path lookups (four attempts; 0.1/0.25/0.5 s
+backoffs). Checksum retries discard a partial digest. Other errors, invalid JSON,
+failed integrity checks, lock acquisition and ambiguous write/publication errors
+are not silently retried. Exhausted stale reads cannot become a false missing
+completion; the CLI retains their traceback. A persistent filesystem fault still
+requires BIU storage support; retries do not repair a mount or export.
+
+Numeric CUDA device IDs are local to a Slurm allocation. Two co-resident jobs may
+both legitimately use device `0`. Their journals now retain an allocation GPU
+namespace. Explicit GPU/MIG UUIDs, ordinary local execution and ownership within
+the same allocation still conflict correctly. Linux CPU affinity IDs remain
+host-global. No CUDA device, encoder setting or scientific seed is changed.
+
+Hard reservation failures are identified before an idle timeout. A pool blocked
+by unchanged live CPU/GPU ownership is not repeatedly reprovisioned; a changed
+ownership/ready frontier permits retry. Co-resident scratch admission subtracts
+other workers' unused reservations before promising shared node-local capacity.
+
+The same installed supervisor and saved plan may be restarted while workers are
+active: scheduler tags and live locks prevent duplicate ownership. This does not
+remove bugs in that installed revision. In particular, an older supervisor can
+still trigger paid GPU churn. Existing dispatchers keep working without it.
+Never update shared source/environment while those workers remain active.
+
+DE sample-loss checks, exact-fSVA fingerprints and external measured-feature
+checks remain unchanged. Exact-fSVA identity hashes raw R session information as
+well as code and package versions, so a mismatch needs a producer/current-session
+comparison before inferring an actual statistical implementation difference.
 
 ## Resume and monitor (paid submission explicitly marked)
 
 ```bash
-# PAID: clear cancellation/exhausted unlocked retries and submit ready slots.
-"$PY" -I -B -m omiclass_runtime pool-submit \
-  --manifest "$PLAN" --submit --resume --ready-only
 # PAID: exactly one supervisor; replace drained/idle slots within existing budgets.
 "$PY" -I -B -m omiclass_runtime pool-watch \
   --manifest "$PLAN" --execute --timeout 1209600 --interval 30
 ```
+
+Do not add `--resume` for this operational repair: exhausted scientific failures
+retain their retry budgets and remain separate for investigation. Direct Slurm
+USR1 shutdown does not create a runtime cancellation marker.
 
 Ready GPU stages can now cause both L4 slots to be submitted independently of
 unrelated CPU work. Slurm availability and account/QoS limits still apply.

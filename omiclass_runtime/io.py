@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 from uuid import uuid4
+from .shared_fs import retry_read
 
 
+@retry_read
 def sha256(path):
     h = hashlib.sha256()
     with Path(path).open('rb') as stream:
@@ -20,6 +22,7 @@ def identity(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()).hexdigest()
 
 
+@retry_read
 def read(path):
     return json.loads(Path(path).read_text())
 
