@@ -21,10 +21,11 @@ class Ledger:
     def __init__(self, queue):
         self.queue=queue;self.paths={};self.offset=0;self.stop=threading.Event()
         self.last_reconciled=0;self.errors=0;self.peak=0
+        self.last_error=None
         self.initialized=False
         self.owner=try_lock(queue.root/'storage-owner.lock')
         self.thread=None
-        if self.owner is not None:
+        if self.owner is not None and settings(queue.config).get('storage',{}).get('admission')!='filesystem':
             # Initial walk happens before workers, outside admission locks.
             try:self.reconcile();self.publish()
             except BaseException:
@@ -76,7 +77,8 @@ class Ledger:
         atomic(self.queue.root/'storage.json',dict(version=2,allocated_bytes=total,
             files=len(unique),peak_allocated_bytes=self.peak,measured_at=time.time(),
             reconciled_at=self.last_reconciled,measurement_errors=self.errors,
-            accounting='incremental hints; periodic reconciliation; not a filesystem quota'))
+            last_error=self.last_error,
+            accounting='diagnostic st_blocks estimate; NFS may overstate physical use; not a filesystem quota'))
 
     def run(self):
         interval=max(.1,settings(self.queue.config)['storage_sample_seconds'])
@@ -91,7 +93,8 @@ class Ledger:
                     if time.time()-self.last_reconciled >= settings(self.queue.config)['storage_reconcile_seconds']:
                         self.reconcile()
                     self.publish()
-                except (OSError,ValueError):self.errors+=1
+                except (OSError,ValueError) as error:
+                    self.errors+=1;self.last_error=repr(error)
         finally:
             try:
                 if self.owner and self.initialized:self.consume();self.publish()

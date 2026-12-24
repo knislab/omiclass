@@ -179,7 +179,10 @@ class Queue:
 
     def storage(self, force=False):
         path = self.root / 'storage.json'
-        previous = read(path) if is_file(path) else {}
+        try:previous = read(path) if is_file(path) else {}
+        except (OSError,ValueError):
+            if settings(self.config).get('storage',{}).get('admission')!='filesystem':raise
+            previous={'diagnostic_unavailable':True}
         # Reconciliation is explicit/background, never an admission-time walk.
         if force:
             current = measure_paths([self.config['roots'][k] for k in DURABLE])
@@ -192,12 +195,13 @@ class Queue:
 
     def storage_room(self, live, required=0, force=False,*,current=None,free=None):
         current = self.storage(force) if current is None else current
-        if current.get('initializing'):return False,'storage_initializing',current
         limits = settings(self.config).get('storage', {})
+        filesystem=limits.get('admission','ledger')=='filesystem'
+        if current.get('initializing') and not filesystem:return False,'storage_initializing',current
         outstanding = sum(row.get('reservation', {}).get('persistent', 0) for row in live)
         budget = float(limits.get('budget_gib', 0)) * GIB
-        minimum = float(limits.get('minimum_free_gib', 0)) * GIB
-        if budget and current['allocated_bytes'] + outstanding + required > budget:
+        minimum = float(limits.get('minimum_free_gib', 100 if filesystem else 0)) * GIB
+        if not filesystem and budget and current['allocated_bytes'] + outstanding + required > budget:
             return False, 'persistent_budget', current
         # Roots may be separate filesystems. All must keep their own headroom;
         # this is filesystem free space, not an inferred user quota.

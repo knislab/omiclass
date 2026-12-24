@@ -256,6 +256,9 @@ def verify_shared_dependencies(attempt):
     paths=list(Path(attempt).rglob('artifact_dependencies.json')) + list(Path(attempt).rglob('final_artifact_dependencies.json'))
     for path in paths:
         for handle in read(path)['dependencies'].values():
+            if not Path(handle['path']).exists():
+                from omiclass_runtime.fsva_retirement import retired_dependency
+                if retired_dependency(attempt,handle):continue
             require(Path(handle['path']).is_file() and sha256(handle['path']) == handle['sha256'],
                     'Fitted artifact dependency missing/changed: ' + handle['path'])
     for path in Path(attempt).rglob('*.shared_artifacts.json'):

@@ -55,6 +55,8 @@ def parser():
     scheduler_continue.add_argument('--source-commit',required=True)
     scheduler_continue.add_argument('--destination',type=Path,required=True)
     scheduler_continue.add_argument('--execute',action='store_true')
+    scheduler_continue.add_argument('--filesystem-storage',action='store_true',
+        help='Replace inode budget admission with filesystem availability and at least 100 GiB headroom')
     recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
     recover_preview.add_argument('--manifest',type=Path,required=True)
     recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
@@ -104,6 +106,7 @@ def parser():
     storage.add_argument('--manifest',type=Path,required=True)
     storage.add_argument('--cleanup',action='store_true');storage.add_argument('--execute',action='store_true')
     storage.add_argument('--policy',choices=('full','resume','prediction'))
+    storage.add_argument('--retire-fsva',action='store_true',help='Verify and retire completed CV fSVA state during a controlled pause; dry-run unless --execute')
     fs=sub.add_parser('filesystem',help='Explicit small filesystem test or cross-node visibility check')
     fs.add_argument('--path',type=Path,required=True)
     fs.add_argument('--publish',action='store_true');fs.add_argument('--observe-sha256')
@@ -160,7 +163,8 @@ def main(argv=None):
             return 0 if result['valid'] else 2
         elif args.command=='pool-continue':
             from .pool_continuation import prepare
-            result=prepare(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute)
+            result=prepare(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute,
+                filesystem_storage=args.filesystem_storage)
             emit(result)
         elif args.command=='recovery-continue':
             from .stage_adoption import continue_recovery
@@ -278,7 +282,11 @@ def main(argv=None):
             return 0 if result['valid'] and not result['blockers'] and result.get('environment',{}).get('valid',True) else 2
         elif args.command=='storage':
             from .storage import cleanup,report
-            emit(cleanup(config,graph,execute=args.execute,policy=args.policy) if args.cleanup else report(config,graph))
+            if args.retire_fsva:
+                if args.cleanup:raise ValueError('Select either general cleanup or fSVA retirement')
+                from .fsva_retirement import retire
+                emit(retire(graph,execute=args.execute))
+            else:emit(cleanup(config,graph,execute=args.execute,policy=args.policy) if args.cleanup else report(config,graph))
         elif args.command=='filesystem':
             from .filesystem import probe,publish,observe
             emit(publish(args.path) if args.publish else observe(args.path,args.observe_sha256) if args.observe_sha256 else probe(args.path))

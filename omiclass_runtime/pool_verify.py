@@ -82,6 +82,11 @@ class Verification:
                 for name in receipt['files']:add(name)
             elif node['stage']=='classify':
                 base=Path(receipt['attempt'])
+                from .fsva_retirement import witnesses as retirement_witnesses
+                for name in retirement_witnesses(base):add(name)
+                from .fsva_retirement import location
+                registry=location(self.graph['config'])/'index.json'
+                paths.add(str(registry))  # Mutable discovery hint, not immutable producer evidence.
                 add(base/'worker_result.json')
                 for name in receipt['artifacts']:add(base/name)
                 worker=read(base/'worker_result.json');foundation=Path(worker['out_dir'])/'foundation.json'

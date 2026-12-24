@@ -28,9 +28,12 @@ def validate(value):
         if not isinstance(value.get(key,DEFAULTS[key]),int):
             raise ValueError(key+' must be an integer')
     storage = value.get('storage', {})
-    if set(storage) - {'budget_gib', 'minimum_free_gib'}:
+    if set(storage) - {'budget_gib', 'minimum_free_gib', 'admission'}:
         raise ValueError('Unknown persistent storage limits')
-    for number in storage.values():
+    if storage.get('admission','ledger') not in {'ledger','filesystem'}:
+        raise ValueError('Unknown storage admission policy')
+    for key,number in storage.items():
+        if key=='admission':continue
         if not math.isfinite(float(number)) or float(number) < 0:
             raise ValueError('Storage limits must be finite and nonnegative')
     pools = value.get('pools', {})

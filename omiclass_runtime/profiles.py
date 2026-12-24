@@ -73,6 +73,16 @@ def profile(config, node):
     configurations = resources.get('configurations', {})
     for key in (node.get('key'), node['id']):
         result.update(configurations.get(key, {}))
+    job=node.get('job') or node.get('source_job') or {}
+    options=job.get('kwargs',node.get('options',{}))
+    if (node['stage'] in {'classify','core'} and
+            (job.get('condition')=='fsva_exact' or 'fsva_exact' in node.get('key','').split('__') or
+             options.get('batch_correction',{}).get('algorithm')=='fsva_exact')):
+        # Whole-stage growth allowance, not a per-reference size or hard quota.
+        # BIU references reach 1.2 GB; nested partitions and corrected blocks
+        # make the former 0.5/3 GiB guesses substantially too small.
+        floor=128 if classifier(node)=='omiclass' else 64
+        result['persistent_gib']=max(float(result.get('persistent_gib',0)),floor)
     if node.get('requires_gpu'):
         result.setdefault('gpus', 1)
     else:

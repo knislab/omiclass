@@ -21,7 +21,8 @@ FORMAT='omiclass-scheduler-continuation-v1'
 ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
     'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
     'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption',
-    'io','shared_fs','storage_ledger','pool_capacity')}
+    'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement')}
+ALLOWED.add('full_runs/_shared/verification.py')
 _certificates={}
 TERMINAL={'CANCELLED','COMPLETED','FAILED','TIMEOUT','OUT_OF_MEMORY','NODE_FAIL','BOOT_FAIL','DEADLINE','REVOKED'}
 
@@ -144,12 +145,16 @@ def _guard(graph,*,installed):
         ancestor=read(parent['manifest'])
         GitSource(**ancestor['producer_git']).verify(ancestor['producer_source'])
         parent=ancestor.get('parent')
+    retired_certificates=set()
     for path,row in doc['files'].items():
+        if not Path(path).exists():
+            from .fsva_retirement import retired_file
+            if retired_file(graph['config'],path,row['sha256'],verified=retired_certificates):continue
         if generation(path)!=tuple(row['generation']) and cached_checksum(path)!=row['sha256']:
             raise ValueError('Continuation artifact changed: '+path)
 
 
-def prepare(source_graph,destination,*,source_commit,execute=False,runner=None):
+def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False):
     from .provenance import source_inventory,runtime_identity
     from .recovery import GitSource,legacy_functions
     from .pool_queue import directory,execution_identity
@@ -173,6 +178,10 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None):
         if hashlib.sha256(git.read(relative)).hexdigest()!=sha256(Path(old['config']['source_root'])/relative):
             raise ValueError('Dependency locks differ')
     target=copy.deepcopy(old);target['source_manifest']=after
+    if filesystem_storage:
+        storage=target['config']['pool'].setdefault('storage',{})
+        storage.update(admission='filesystem',minimum_free_gib=max(100,float(storage.get('minimum_free_gib',0))))
+        storage.pop('budget_gib',None)
     destination=Path(destination).resolve()
     if destination.exists():raise ValueError('Continuation destination already exists; use its saved plan or a new child directory')
     root=Path(old['config']['roots']['intermediates']).resolve()
@@ -230,6 +239,8 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None):
                         witnesses[name]=generation(name)
                 for name,version in witnesses.items():
                     if version is None or Path(name).is_dir():continue
+                    from .fsva_retirement import location
+                    if Path(name)==location(old['config'])/'index.json':continue
                     files[name]=dict(generation=version,sha256=index.verification.checksum(name))
             if reconciliation:
                 try:reconciliation['queue_checks'].append(_queue_clear(jobs,names,run))
@@ -250,7 +261,7 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None):
             doc=dict(format=FORMAT,producer_git=git.descriptor(),producer_source=before,
                 producer_source_identity=identity(before),target_source=after,runtime=runtime,
                 execution_identity=execution_identity(old),nodes_identity=identity(old['nodes']),
-                config_identity=identity({k:v for k,v in old['config'].items() if k not in {'continuation','_config_path'}}),
+                config_identity=identity({k:v for k,v in target['config'].items() if k not in {'continuation','_config_path'}}),
                 producer_plan=dict(path=str(Path(source_graph).resolve()),sha256=sha256(source_graph)),
                 completed=completed,completed_producers=producers,files=files,report=report)
             if parent:doc['parent']=parent

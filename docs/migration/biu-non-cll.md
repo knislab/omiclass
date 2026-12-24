@@ -92,18 +92,21 @@ Annotation checks follow the execution planner's portable remapping, including
 All new durable outputs, checkpoints, artifacts, logs and plan reports live under
 `/private/knisbacher-lab/omiclass-benchmark/`. Inputs, metadata, annotations,
 pretrained models and the native environment remain in the original project.
-The **aggregate** storage admission budget is 900 GiB, not 900 GiB per pool;
-every durable filesystem must retain 100 GiB free after live reservations.
+Storage admission uses filesystem available capacity; every durable filesystem
+must retain 100 GiB free after live reservations and the next stage's allowance.
+The inode ledger is diagnostic: BIU NFS can report inflated `st_blocks` values.
+The former 900 GiB inode-sum gate is disabled by the filesystem policy.
 Check BIU quota as well: filesystem free-space queries do not discover quotas.
 
 Full retained storage for this optimized non-CLL run has not been measured.
 A rough reference is the earlier CLL peak of 66.37 GiB times 16 training
 workflows, about **1,062 GiB / 1.04 TiB**, before additional prediction evidence.
 Dataset sizes, excluded raw native runs and optimized reuse differ, so this is
-neither a validated forecast nor a bound. **Completion within 900 GiB is not
-established.** The guards can stop admission and release allocations at the cap;
+neither a validated forecast nor a bound. **Completion within the available
+filesystem capacity is not established.** The guards can stop new admission;
 in-flight writes are not a filesystem hard quota. No automatic deletion is
-enabled (`retention=resume`).
+enabled by the retention setting (`retention=resume`). Verified fSVA retirement
+is explicitly available during controlled pauses; see [fSVA storage](fsva-storage.md).
 
 The summary's sum of per-stage persistent reservations is an admission-planning
 quantity, not a storage forecast: they are not all simultaneous or measured
