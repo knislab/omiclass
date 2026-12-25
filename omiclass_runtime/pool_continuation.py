@@ -18,11 +18,13 @@ from .pool_verify import generation
 from .shared_fs import retry_read
 
 FORMAT='omiclass-scheduler-continuation-v1'
+INPUT_IDENTITY_ERROR='Input identities changed for this seed. Preserve old results and use --run-tag NEW_NAME.'
 ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
     'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
     'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption',
-    'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement')}
+    'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement','verification_cache')}
 ALLOWED.add('full_runs/_shared/verification.py')
+ALLOWED.add('full_runs/_shared/inputs.py')
 _certificates={}
 TERMINAL={'CANCELLED','COMPLETED','FAILED','TIMEOUT','OUT_OF_MEMORY','NODE_FAIL','BOOT_FAIL','DEADLINE','REVOKED'}
 
@@ -119,12 +121,41 @@ def historical_completion(graph,node,path,record):
     return cached_checksum(path)==expected
 
 
+def prepared_context(plan,sources,context):
+    """Accept only explicitly certified, unchanged historical preparation.
+
+    Input identities historically included operational verifier source bytes.
+    This does not discard that identity: the original context and its scientific
+    task/input identities must match a reviewed continuation certificate.
+    """
+    manifest=os.environ.get('OMICLASS_CONTINUATION_MANIFEST')
+    expected=os.environ.get('OMICLASS_CONTINUATION_SHA256')
+    if not manifest or not expected:return False
+    from .verification_cache import checksum
+    if checksum(manifest)!=expected:raise ValueError('Continuation certificate changed')
+    doc=read(manifest);path=Path(plan['shared'])/'context.json'
+    row=doc.get('prepared_contexts',{}).get(str(path.resolve()))
+    if row is None:return False
+    from _shared.common import identity as original_identity
+    return (checksum(path)==row['sha256'] and context['identity']==row['identity'] and
+        plan['seed']==row['seed'] and original_identity(plan['definition'])==row['task_identity'] and
+        sources==context['source_identities']==row['source_identities'])
+
+
+def failures(graph,record,node_id=None):
+    count=record.get('failures',0)
+    if graph['config'].get('continuation'):
+        credit=certificate(graph).get('retry_credits',{}).get(node_id or record.get('node'),{})
+        count-=credit.get('credits',0)
+    return max(0,count)
+
+
 @retry_read
-def guard(graph):
-    return _guard(graph,installed=True)
+def guard(graph,*,full=True):
+    return _guard(graph,installed=True,verify_files=full)
 
 
-def _guard(graph,*,installed):
+def _guard(graph,*,installed,verify_files=True):
     doc=certificate(graph)
     config={k:v for k,v in graph['config'].items() if k not in {'continuation','_config_path'}}
     if identity(config)!=doc['config_identity'] or identity(graph['nodes'])!=doc['nodes_identity']:
@@ -145,16 +176,19 @@ def _guard(graph,*,installed):
         ancestor=read(parent['manifest'])
         GitSource(**ancestor['producer_git']).verify(ancestor['producer_source'])
         parent=ancestor.get('parent')
+    if not verify_files:return
+    from .pool_verify import Verification
+    verifier=Verification(graph)
     retired_certificates=set()
     for path,row in doc['files'].items():
         if not Path(path).exists():
             from .fsva_retirement import retired_file
             if retired_file(graph['config'],path,row['sha256'],verified=retired_certificates):continue
-        if generation(path)!=tuple(row['generation']) and cached_checksum(path)!=row['sha256']:
+        if generation(path)!=tuple(row['generation']) and verifier.checksum(path)!=row['sha256']:
             raise ValueError('Continuation artifact changed: '+path)
 
 
-def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False):
+def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False,retry_input_errors=False):
     from .provenance import source_inventory,runtime_identity
     from .recovery import GitSource,legacy_functions
     from .pool_queue import directory,execution_identity
@@ -166,7 +200,8 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
     if old['config'].get('recovery'):
         raise ValueError('Use recovery-continue for adopted historical experiments')
     parent=old['config'].get('continuation')
-    if parent:_guard(old,installed=False)
+    if parent:
+        _guard(old,installed=False,verify_files=False)
     git=GitSource(old['config']['source_root'],source_commit);before=old.get('source_manifest',{})
     if not before:raise ValueError('Producer plan has no source checksums')
     git.verify(before)
@@ -187,7 +222,7 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
     root=Path(old['config']['roots']['intermediates']).resolve()
     if not destination.is_relative_to(root) or destination==root:
         raise ValueError('Publish scheduler continuation beneath the existing intermediates root')
-    completed={};producers={};files={};states={};runtime=None
+    completed={};producers={};files={};states={};runtime=None;prepared_contexts={}
     with ExitStack() as stack:
         # Refuse live supervisors, dispatchers and workers. Never steal locks.
         pool=directory(old)
@@ -209,15 +244,20 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
                 try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 except BlockingIOError as exc:raise ValueError('Active scheduler/worker; drain allocations before continuation') from exc
         active=[path for path in (pool/'allocations').glob('*/status.json')
-                if read(path).get('status') in {'running','draining'}]
+                if read(path).get('status') in {'running','draining','initializing'}]
         reconciliation=None;run=runner or subprocess.run
         if active:reconciliation,jobs,names=_terminal_reports(old,active,run)
+        if parent:
+            from .verification_cache import Shared
+            # Import old digests only for exact local generations, under pause.
+            Shared(old).seed(certificate(old)['files'])
+            _guard(old,installed=False)
         with activate(old['config']),scope(old) as index:
             from omiclass.train.execution import source_identity
             if source_identity()!=legacy_functions(git)['source_identity']():
                 raise ValueError('Scientific checkpoint implementation/library identity differs')
             runtime=runtime_identity(old['config']);index.runtime=runtime
-            snapshot=index.snapshot.refresh()
+            snapshot=index.snapshot.refresh(verify_all=True)
             for key,record in snapshot.states.items():
                 if record.get('status')!='complete':continue
                 if key not in snapshot.done:raise ValueError('Completed stage failed integrity verification: '+key)
@@ -237,6 +277,27 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
                         if row.get('sha256') and index.verification.checksum(name)!=row['sha256']:
                             raise ValueError('Prepared source input changed: '+name)
                         witnesses[name]=generation(name)
+                    if 'source_identities' in context:
+                        from .catalogue import training_plan
+                        plan=training_plan(index.nodes[key]['task'],index.nodes[key]['seed'],old['config'])
+                        from _shared.common import identity as original_identity
+                        from _shared.inputs import source_identities
+                        if source_identities(plan)!=context['source_identities']:
+                            raise ValueError('Scientific preparation inputs changed: '+key)
+                        histories=[before];ancestor=certificate(old) if parent else None
+                        while ancestor:
+                            histories.extend((ancestor['producer_source'],ancestor['target_source']))
+                            binding=ancestor.get('parent');ancestor=read(binding['manifest']) if binding else None
+                        implementations={original_identity({p:d for p,d in source.items()
+                            if p.startswith(('omiclass/','full_runs/_shared/'))}) for source in histories}
+                        matching=[impl for impl in implementations if original_identity(dict(task=plan['definition'],
+                            seed=plan['seed'],inputs=context['source_identities'],implementation=impl))==context['identity']]
+                        if len(matching)!=1:raise ValueError('Historical preparation implementation/task is not certified: '+key)
+                        prepared_contexts[str(Path(record['result']['context']).resolve())]=dict(
+                            sha256=record['result']['sha256'],identity=context['identity'],seed=plan['seed'],
+                            task=index.nodes[key]['task'],
+                            task_identity=original_identity(plan['definition']),source_identities=context['source_identities'],
+                            producer_implementation=matching[0])
                 for name,version in witnesses.items():
                     if version is None or Path(name).is_dir():continue
                     from .fsva_retirement import location
@@ -253,17 +314,54 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
                 ancestor=certificate(old)
                 files.update(ancestor['files'])
                 files[parent['manifest']]=dict(generation=generation(parent['manifest']),sha256=parent['sha256'])
+            credits=copy.deepcopy(certificate(old).get('retry_credits',{})) if parent else {}
+            credited=0
+            if retry_input_errors:
+                compatible={(row['task_identity'],row['seed']) for row in prepared_contexts.values()}
+                for key,state in snapshot.states.items():
+                    node=index.nodes[key]
+                    if (node['stage'] not in {'classify','normalize','extract'} or state.get('status')!='failed' or
+                        state.get('reason')!=INPUT_IDENTITY_ERROR or
+                        state.get('source_identity')!=identity(before)):continue
+                    from .catalogue import training_plan
+                    from _shared.common import identity as original_identity
+                    plan=training_plan(node['task'],node['seed'],old['config'])
+                    if (original_identity(plan['definition']),node['seed']) not in compatible:continue
+                    row=credits.setdefault(key,dict(credits=0,attempts={}))
+                    history=[(p,read(p)) for p in (pool/'attempts'/identity(key)).glob('*.json')]
+                    history=sorted(((p,r) for p,r in history if r.get('status')=='failed' and r.get('node')==key),
+                        key=lambda item:item[1]['attempt'],reverse=True)
+                    current_failures=snapshot.claims.get(key,{}).get('failures',0)
+                    # Do not credit failures from before a historical manual
+                    # counter reset or exceed the current cumulative counter.
+                    for attempt,record in history[:current_failures]:
+                        if row['credits']>=current_failures:break
+                        if str(attempt) in row['attempts']:continue
+                        log=pool/'allocations'/record['dispatcher']/(identity(key)+'-'+str(record['attempt'])+'.log')
+                        if not log.is_file() or INPUT_IDENTITY_ERROR not in log.read_text():continue
+                        for path in (attempt,log):
+                            files[str(path)]=dict(generation=generation(path),sha256=index.verification.checksum(path))
+                        row['attempts'][str(attempt)]=files[str(attempt)]['sha256'];row['credits']+=1;credited+=1
             report=dict(valid=True,total_stages=len(old['nodes']),verified_completed=len(completed),
                 remaining_stages=len(old['nodes'])-len(completed),verified_files=len(files),
                 source_commit=git.commit,checkpoints_unchanged=True,scientific_work_executed=False,
-                changed_source_files=sorted(changed),reconciled_allocations=len(active))
+                changed_source_files=sorted(changed),reconciled_allocations=len(active),
+                verified_historical_preparations=len(prepared_contexts),input_identity_retry_credits=credited,
+                preparation_compatibility=[{k:row[k] for k in ('task','seed','identity','producer_implementation')}
+                    for row in prepared_contexts.values()])
             if not execute:return report
+            from .verification_cache import Shared
+            shared=Shared(target)
+            for key in completed:
+                stamp,_,witnesses=index.verification.entries[key]
+                shared.save(index.nodes[key],runtime,stamp,witnesses)
             doc=dict(format=FORMAT,producer_git=git.descriptor(),producer_source=before,
                 producer_source_identity=identity(before),target_source=after,runtime=runtime,
                 execution_identity=execution_identity(old),nodes_identity=identity(old['nodes']),
                 config_identity=identity({k:v for k,v in target['config'].items() if k not in {'continuation','_config_path'}}),
                 producer_plan=dict(path=str(Path(source_graph).resolve()),sha256=sha256(source_graph)),
-                completed=completed,completed_producers=producers,files=files,report=report)
+                completed=completed,completed_producers=producers,files=files,report=report,
+                prepared_contexts=prepared_contexts,retry_credits=credits)
             if parent:doc['parent']=parent
             if reconciliation:doc['terminal_reconciliation']=reconciliation
             destination.mkdir(parents=True,exist_ok=False)

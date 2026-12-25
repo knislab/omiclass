@@ -48,7 +48,7 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
     guard(graph,fresh=execute)
     if execute and graph['config'].get('continuation'):
         from .pool_continuation import guard as continuation_guard
-        continuation_guard(graph)
+        continuation_guard(graph,full=False)
     report = preview(graph)
     if report['uncovered']:
         raise ValueError('Some eligible stages have no matching allocation pool')
@@ -75,7 +75,7 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
     atomic(location/'submission.json',result)
     run = runner or subprocess.run
     python = config.get('commands', {}).get('python', 'python3')
-    snapshot=current(graph).snapshot.refresh() if ready_only else None
+    snapshot=current(graph).snapshot.refresh()
     blocked=snapshot.blocked(settings(config)['max_attempts']) if snapshot else {}
     for name, pool in settings(config)['pools'].items():
         if only_pools is not None and name not in only_pools:continue
@@ -85,7 +85,7 @@ def submit(graph, *, execute=False, resume=False, runner=None, ready_only=False,
                     and accepts(name,pool,n,profile(config,n))]
         from .provenance import runtime_identity
         runtime=runtime_identity(config)
-        if all(complete(graph,n,runtime) for n in candidates):
+        if all(n['id'] in snapshot.done for n in candidates):
             continue
         if ready_only:
             if not any(n['id'] not in blocked and n['id'] in snapshot.ready and n['id'] not in snapshot.claimed for n in candidates):

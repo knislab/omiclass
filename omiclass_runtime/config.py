@@ -140,6 +140,9 @@ def activate(config):
                   OMICLASS_CACHE_ROOT=config['roots']['cache'],
                   OMICLASS_CHECKPOINT_ROOT=config['roots']['checkpoints'],
                   OMICLASS_SCRATCH_ROOT=config['roots']['scratch'])
+    if config.get('continuation'):
+        values.update(OMICLASS_CONTINUATION_MANIFEST=config['continuation']['manifest'],
+                      OMICLASS_CONTINUATION_SHA256=config['continuation']['sha256'])
     recovery=config.get('recovery')
     if recovery:
         if set(recovery)!={'manifest','sha256'}:raise ValueError('Recovery requires manifest and sha256')

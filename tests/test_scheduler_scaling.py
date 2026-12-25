@@ -122,7 +122,10 @@ def test_changed_payload_and_symlink_are_detected_without_rehashing_unchanged_fi
         else:
             target=producer['model'].with_name('changed.json');target.write_text('{}')
             producer['model'].unlink();producer['model'].symlink_to(target)
-        snapshot.refresh();assert 'completed' not in snapshot.done and 'unfinished' not in snapshot.ready
+        # Historical readiness is a cached hint. An explicit audit (and actual
+        # dependency consumption) must still reject changed scientific bytes.
+        snapshot.refresh(verify_all=True)
+        assert 'completed' not in snapshot.done and 'unfinished' not in snapshot.ready
 
 
 def test_resource_estimates_refine_only_successful_identical_history_and_keep_safety_floors(producer):

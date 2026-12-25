@@ -65,8 +65,6 @@ def fits(capacity, live, request, *, hostname, allocation_id):
 
 class Dispatcher:
     def __init__(self, graph, manifest, pool_name, *, deadline=None, popen=None):
-        from .stage_adoption import guard
-        guard(graph)
         self.graph = graph; self.config = graph['config']; self.manifest = Path(manifest).absolute()
         self.options = settings(self.config)
         self.name = pool_name; self.pool = self.options['pools'][pool_name]
@@ -77,11 +75,7 @@ class Dispatcher:
         executable=Path(shutil.which(python) or python).absolute()
         if executable.parent.parent.resolve()!=Path(sys.prefix).resolve():
             raise ValueError('Run the dispatcher with the configured native worker interpreter')
-        from .provenance import runtime_identity
-        self.runtime_identity=runtime_identity(self.config)
-        from .provenance import source_inventory
-        if graph.get('source_manifest') and source_inventory(self.config['source_root'])!=graph['source_manifest']:
-            raise ValueError('Source changed since planning; create a new plan before dispatch')
+        self.runtime_identity=None
         self.hostname = socket.gethostname(); self.id = uuid4().hex
         self.allocation_id = os.environ.get('SLURM_JOB_ID', self.id)
         now = time.time()
@@ -97,11 +91,41 @@ class Dispatcher:
         self.record_snapshot=None
         self.ready_since={}
         validate_dag(graph)
-        self.index=Index(graph)
+        self._index=None
         self.cpu_time_total=0;self.util_at=time.monotonic();self.util_total=0
         self.utilization={};self.scratch_history={}
+        self.initializing=True;self._released=False;self.budget_acquired=False
+        self.started_at=time.time();self.last_startup_report=0
+
+    @property
+    def index(self):
+        if self._index is None:self._index=Index(self.graph)
+        return self._index
+
+    def initializing_status(self,phase):
+        self.phase=phase;self.last_startup_report=time.monotonic()
+        verifier=self._index.verification if self._index else None
+        atomic(self.report_dir/'status.json',dict(status='initializing',pool=self.name,dispatcher=self.id,
+            hostname=self.hostname,allocation_id=self.allocation_id,graph_identity=self.graph['identity'],
+            initialization_phase=phase,updated_at=time.time(),elapsed_seconds=time.time()-self.started_at,
+            verification=dict(payload_hashes=verifier.hashes if verifier else 0,
+                payload_bytes_hashed=verifier.bytes_hashed if verifier else 0,
+                shared_completion_hits=verifier.shared_stage_hits if verifier else 0),
+            cpu_utilization=dict(allocated_cpus=len(os.sched_getaffinity(0)),reserved_cpus=0,
+                busy_cpu_equivalents=0,worker_cpu_utilization_percent=0,sample_window_seconds=0)))
+
+    def service(self):
+        self.leases()
+        if self.initializing:
+            if self.stopping:
+                from .signals import InterruptedRun
+                raise InterruptedRun('Allocation stopped during initialization')
+            if time.monotonic()-self.last_startup_report>=2:self.initializing_status(self.phase)
 
     def verified(self, node):
+        if self.runtime_identity is None:
+            from .provenance import runtime_identity
+            self.runtime_identity=runtime_identity(self.config)
         value=self.index.verification.check(node,self.runtime_identity)
         if value:
             self.done.add(node['id'])
@@ -161,7 +185,8 @@ class Dispatcher:
     def history_values(self):
         values = {}
         self.memory_history={}
-        for path in paths(directory(self.graph)/'claims','*.json'):
+        for number,path in enumerate(paths(directory(self.graph)/'claims','*.json')):
+            if number%32==0 and hasattr(self,'report_dir'):self.service()
             record = read(path)
             metrics=record.get('metrics',{})
             peak=max(metrics.get('peak_worker_tree_pss_bytes',0),metrics.get('peak_worker_tree_rss_bytes',0))
@@ -188,6 +213,17 @@ class Dispatcher:
             baseline=max(floor,learned)
         return max(baseline,int(row.get('metrics',{}).get(metric,0)*1.5))
 
+    def verify_dependencies(self,node):
+        ancestors=set();todo=list(node['dependencies'])
+        while todo:
+            key=todo.pop()
+            if key in ancestors:continue
+            ancestors.add(key);parent=self.nodes[key]
+            if not self.verified(parent):raise ValueError('Verified upstream dependency changed: '+key)
+            todo.extend(parent['dependencies'])
+        for path,digest in node.get('inputs',{}).items():
+            if self.index.verification.checksum(path)!=digest:raise ValueError('Scientific input changed: '+path)
+
     def claim(self, node):
         if self.deadline-time.time()-self.options['drain_seconds']<=0:
             self.wait_reason='deadline';return None
@@ -204,6 +240,12 @@ class Dispatcher:
             self.wait_reason='resource_reservations';return None
         cancelled=cancel_path(self.graph)
         if self.stopping or exists(cancelled) or self.verified(node):return None
+        prior=node_directory(self.config,node)/'state.json'
+        if prior.is_file() and read(prior).get('status')=='complete':
+            raise ValueError('Completed scientific stage failed verification; preserve its outputs: '+node['id'])
+        # Readiness can reuse historical proofs without a global payload walk.
+        # Before consumption, validate only this candidate's actual ancestry.
+        self.verify_dependencies(node)
         state_path=node_directory(self.config,node)/'state.json'
         from .pool_verify import generation
         before=generation(state_path) if exists(state_path) else None
@@ -225,7 +267,8 @@ class Dispatcher:
                 previous = read(path) if is_file(path) else self.records().get(node['id'],{})
                 prior_memory=previous.get('metrics',{}).get('peak_worker_tree_pss_bytes',0)
                 request['memory']=max(request['memory'],int(prior_memory*1.2))
-                if previous.get('failures', 0) >= int(self.options['max_attempts']):
+                from .pool_continuation import failures
+                if failures(self.graph,previous,node['id']) >= int(self.options['max_attempts']):
                     self.wait_reason = 'retry_limit'; return None
                 if previous.get('status') == 'failed' and time.time() - previous.get('finished_at', 0) < self.options['retry_delay_seconds']:
                     return None
@@ -473,21 +516,61 @@ class Dispatcher:
             if valid:self.memory_history[key]=max(self.memory_history.get(key,0),int(max(m['peak_worker_tree_pss_bytes'],m['peak_worker_tree_rss_bytes'])*1.5))
 
     def run(self):
-        with scope(self.graph,self.index):return self._run()
+        from .signals import InterruptedRun
+        self.report_dir=directory(self.graph)/'allocations'/self.id
+        report_ready=False
+        previous={}
+        def stop(number,frame):
+            self.stopping=True
+            if self.interrupt_at is None:self.interrupt_at=time.time()
+        for number in (signal.SIGUSR1,signal.SIGTERM,signal.SIGINT):previous[number]=signal.signal(number,stop)
+        try:
+            initialize(self.config)
+            self.report_dir.mkdir(parents=True,exist_ok=True);report_ready=True
+            self.initializing_status('source_and_runtime')
+            print('Allocation '+self.allocation_id+': initializing source/runtime and shared verification evidence',flush=True)
+            from .stage_adoption import guard
+            guard(self.graph)
+            from .provenance import runtime_identity,source_inventory
+            self.runtime_identity=runtime_identity(self.config)
+            if self.graph.get('source_manifest') and source_inventory(self.config['source_root'])!=self.graph['source_manifest']:
+                raise ValueError('Source changed since planning; create a new plan before dispatch')
+            self.service()
+            self.index.verification.service=self.service
+            self.index.verification.cancelled=lambda:self.initializing and self.stopping
+            with scope(self.graph,self.index):return self._run()
+        except InterruptedRun:
+            result=dict(status='drained',pool=self.name,dispatcher=self.id,hostname=self.hostname,
+                allocation_id=self.allocation_id,graph_identity=self.graph['identity'],
+                wait_reason='startup_signal',updated_at=time.time())
+            atomic(self.report_dir/'status.json',result)
+            return result
+        except BaseException as error:
+            if report_ready:
+                atomic(self.report_dir/'status.json',dict(status='failed',pool=self.name,dispatcher=self.id,
+                    allocation_id=self.allocation_id,hostname=self.hostname,graph_identity=self.graph['identity'],
+                    reason=str(error),updated_at=time.time()))
+            raise
+        finally:
+            if not self._released:
+                if hasattr(self,'ledger'):self.ledger.close()
+                if self.budget_acquired:self.budget.finish()
+                if hasattr(self,'local'):shutil.rmtree(self.local,ignore_errors=True)
+            for number,handler in previous.items():signal.signal(number,handler)
 
     def _run(self):
         if self.config.get('continuation'):
             from .pool_continuation import guard
-            guard(self.graph)
+            guard(self.graph,full=False)
+        self.service()
         if any(n.get('consume_only') and not self.verified(n) for n in self.graph['nodes']):
             raise ValueError('Prediction-only source prerequisites are not certified; no source training was scheduled')
-        initialize(self.config)
         from omiclass.utils.scratch import validate_root
         validate_root(self.config['roots']['scratch'])
         self.queue = Queue(self.graph)
         from .storage_ledger import Ledger
         from .allocation_budget import Budget
-        self.budget=Budget(self.graph,self.name,self.allocation_id);self.budget.acquire()
+        self.budget=Budget(self.graph,self.name,self.allocation_id);self.budget.acquire();self.budget_acquired=True
         self.ledger=Ledger(self.queue)
         self.capacity = detect(self.pool, self.config['roots']['scratch'])
         if self.pool['kind'] == 'gpu' and not self.capacity['gpus']:
@@ -496,27 +579,19 @@ class Dispatcher:
         self.allowed=[n for n in self.graph['nodes'] if n['availability']!='blocked' and
                       accepts(self.name,self.pool,n,profile(self.config,n))]
         self.local = Path(tempfile.mkdtemp(prefix='allocation-', dir=self.config['roots']['scratch']))
-        self.report_dir = self.queue.root / 'allocations' / self.id
         try:
-            self.report_dir.mkdir(parents=True)
             atomic(self.report_dir/'capacity.json', self.capacity)
         except BaseException:
             shutil.rmtree(self.local)
             raise
-        previous = {}
-        def stop(number, frame):
-            self.stopping = True
-            if self.interrupt_at is None:
-                self.interrupt_at = time.time()
-        for number in (signal.SIGUSR1, signal.SIGTERM, signal.SIGINT):
-            previous[number] = signal.signal(number, stop)
         outcome = 'drained'
+        self.initializing_status('dependency_frontier')
         self.last_activity=time.time()  # Startup verification is not an idle-work interval.
         try:
             while True:
                 self.reap()
                 self.leases()
-                self.index.verification.service=self.leases
+                self.index.verification.service=self.service
                 now = time.time()
                 if now-self.last_sample >= self.options['sample_seconds']:
                     for item in self.running.values():
@@ -546,6 +621,9 @@ class Dispatcher:
                     for item in self.running.values():
                         self.warn(item, 'cancelled' if cancelled else 'deadline_or_signal')
                 snapshot=self.index.snapshot.refresh();self.done=set(snapshot.done)
+                if self.initializing:
+                    self.service();self.initializing=False
+                    print('Allocation '+self.allocation_id+': verification frontier ready; admitting useful work',flush=True)
                 for row in snapshot.changed_claims:
                     if row.get('status')!='complete' or not row.get('history_key'):continue
                     key=row['history_key'];metric=row.get('metrics',{})
@@ -596,7 +674,8 @@ class Dispatcher:
                         exhausted=[]
                         for n in ready:
                             path=self.queue.path(n).with_suffix('.json')
-                            exhausted.append(path.is_file() and read(path).get('failures',0)>=int(self.options['max_attempts']))
+                            from .pool_continuation import failures
+                            exhausted.append(path.is_file() and failures(self.graph,read(path),n['id'])>=int(self.options['max_attempts']))
                         if all(exhausted):
                             outcome='retry_limit';break
                         remaining=self.deadline-now-self.options['drain_seconds']
@@ -645,10 +724,9 @@ class Dispatcher:
                 except subprocess.TimeoutExpired:
                     os.killpg(item['process'].pid, signal.SIGKILL); item['process'].wait()
             self.reap()
-            for number, old in previous.items():
-                signal.signal(number, old)
             shutil.rmtree(self.local)
             self.ledger.close();self.budget.finish()
+            self._released=True
         result = dict(status=outcome, pool=self.name, dispatcher=self.id,
                       execution_identity=execution_identity(self.graph),graph_identity=self.graph['identity'],
                       remaining=len(self.unfinished()), verified_completed=len(self.done),capacity=self.capacity,

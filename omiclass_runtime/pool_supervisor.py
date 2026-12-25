@@ -80,7 +80,7 @@ def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=
     guard(graph,fresh=execute)
     if execute and graph['config'].get('continuation'):
         from .pool_continuation import guard as continuation_guard
-        continuation_guard(graph)
+        continuation_guard(graph,full=False)
     if timeout<=0 or interval<=0:raise ValueError('Supervisor requires finite positive time limits')
     if not execute:
         from .pool_slurm import preview

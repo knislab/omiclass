@@ -19,6 +19,9 @@ class Verification:
     def __init__(self,graph):
         self.graph=graph;self.entries={};self.versions={};self.digests={};self.memo={}
         self.hashes=0;self.bytes_hashed=0
+        from .verification_cache import Shared
+        self.shared=Shared(graph,cancelled=lambda:getattr(self,'cancelled',lambda:False)())
+        self.shared_stage_hits=0
 
     def begin(self):
         self.versions.clear();self.memo.clear()
@@ -37,15 +40,21 @@ class Verification:
         key=before[1:]  # Identical hardlink versions share bytes, not identities.
         prior=self.digests.get(key)
         if prior is not None:return prior
-        digest=hashlib.sha256();serviced=time.monotonic()
-        with Path(path).open('rb') as stream:
-            for block in iter(lambda:stream.read(8*1024**2),b''):
-                digest.update(block)
-                if getattr(self,'service',None) and threading.current_thread() is threading.main_thread() and time.monotonic()-serviced>=.05:
-                    self.service();serviced=time.monotonic()
-        value=digest.hexdigest()
+        def calculate():
+            digest=hashlib.sha256();serviced=time.monotonic()
+            with Path(path).open('rb') as stream:
+                for block in iter(lambda:stream.read(8*1024**2),b''):
+                    if getattr(self,'cancelled',lambda:False)():
+                        from .signals import InterruptedRun
+                        raise InterruptedRun('Verification stopped before scientific execution')
+                    digest.update(block)
+                    if getattr(self,'service',None) and threading.current_thread() is threading.main_thread() and time.monotonic()-serviced>=.05:
+                        self.service();serviced=time.monotonic()
+            if generation(path)!=before:raise ValueError('Dependency changed while checksumming: '+path)
+            self.hashes+=1;self.bytes_hashed+=before[3]
+            return digest.hexdigest()
+        value=self.shared.digest(path,before,calculate)
         if generation(path)!=before:raise ValueError('Dependency changed while checksumming: '+path)
-        self.hashes+=1;self.bytes_hashed+=before[3]
         if len(self.digests)>=4096:self.digests.clear()
         self.digests[key]=value
         return value
@@ -69,6 +78,7 @@ class Verification:
             elif isinstance(value,list):
                 for child in value:handles(child)
         result=record.get('result',{})
+        for name in node.get('inputs',{}):paths.add(str(name))
         if result.get('context'):
             add(result['context'])
             for name in read(result['context'])['prepared_hashes']:add(name)
@@ -113,24 +123,43 @@ class Verification:
                     add(Path(document['payload']).parent/'extraction'/relative)
         return {name:self.version(name) for name in paths}
 
-    def check(self,node,runtime,*,fresh=False):
+    def check(self,node,runtime,*,fresh=False,shallow=False):
         from .stages import node_directory
         from .pool_queue import _complete
         path=str(node_directory(self.graph['config'],node)/'state.json');key=node['id']
         if fresh:
             self.memo.pop(key,None);self.versions.pop(path,None)
         stamp=self.version(path)
+        if stamp is None:return False
+        def reused():
+            from .verification_cache import portable
+            row=self.shared.load(node,runtime,stamp)
+            if row is None:return False
+            if shallow:return True  # Readiness hint only; consumption checks witnesses.
+            versions={p:self.version(p) for p in row['witnesses']}
+            if any(portable(v)!=row['witnesses'][p] for p,v in versions.items()):return False
+            self.entries[key]=(stamp,runtime,versions);self.shared_stage_hits+=1
+            return True
+        if shallow and reused():return True
         if key in self.memo and self.memo[key][0]==stamp:return self.memo[key][1]
         previous=self.entries.get(key)
         if previous and not self.graph['config'].get('recovery') and previous[0]==stamp and previous[1]==runtime and all(self.version(p)==v for p,v in previous[2].items()):
             value=True
         else:
             value=False
+            computed=[False]
             try:
                 def verify():
-                    record=read(path) if stamp else {}
-                    witnesses=self.witnesses(node,record) if record.get('status')=='complete' else {}
-                    return _complete(self.graph,node,runtime,checksum=self.checksum),witnesses
+                    record=read(path)
+                    if record.get('status')!='complete':return False,{}
+                    from .verification_cache import ownership
+                    with ownership(self.shared.path(node).with_suffix('.lock'),self.shared.cancelled):
+                        if reused():return True,self.entries[key][2]
+                        record=read(path)
+                        computed[0]=True
+                        witnesses=self.witnesses(node,record) if record.get('status')=='complete' else {}
+                        if any(self.checksum(p)!=d for p,d in node.get('inputs',{}).items()):return False,witnesses
+                        return _complete(self.graph,node,runtime,checksum=self.checksum),witnesses
                 # New large exports may require a slow full hash. The main
                 # allocation thread continues to acknowledge safe CPU leases.
                 if getattr(self,'service',None):
@@ -148,6 +177,8 @@ class Verification:
                     if any(generation(p)!=v for p,v in witnesses.items() if v is not None):
                         raise ValueError('Dependency changed during verification')
                     self.entries[key]=(stamp,runtime,witnesses)
+                    if generation(path)!=stamp:raise ValueError('Completion changed during verification')
+                    if computed[0]:self.shared.save(node,runtime,stamp,witnesses)
                 else:self.entries.pop(key,None)
             except (OSError,ValueError,KeyError,TypeError) as error:
                 if stale(error):raise

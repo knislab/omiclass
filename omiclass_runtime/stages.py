@@ -348,7 +348,7 @@ def run_node(graph,node_id,*,allow_blocked=False):
                     parent=next(n for n in graph['nodes'] if n['id']==dependency)
                     state=node_directory(config,parent)/'state.json'
                     from .pool_queue import complete
-                    dependency_complete=(complete(graph,parent) if config.get('recovery') else
+                    dependency_complete=(complete(graph,parent) if config.get('recovery') or config.get('continuation') else
                                          state.is_file() and read(state).get('status')=='complete')
                     if not dependency_complete:
                         atomic(directory/'state.json',dict(version=1,node=node['id'],status='blocked',

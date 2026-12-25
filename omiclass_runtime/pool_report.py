@@ -82,6 +82,9 @@ def report(graph,query_scheduler=False,live_only=False):
 def terminal(document):
     lines = ['Allocation pool resources (measured, no automatic profile changes)',
              'Node states: '+str(document['node_statuses']), 'Attempt states: '+str(document['attempts'])]
+    for row in document.get('allocations',[]):
+        if row.get('status')=='initializing':
+            lines.append(f"{row.get('hostname')} ({row['pool']}, job {row.get('allocation_id')}): initializing {row.get('initialization_phase')}; {row.get('verification',{})}")
     for row in document.get('cpu_servers',[]):
         lines.append(f"{row['hostname']} ({row['pool']}): {row['allocated_cpus']} allocated, "
             f"{row['reserved_cpus']} leased/reserved, {row['busy_cpu_equivalents']:.1f} busy worker-core equivalents "

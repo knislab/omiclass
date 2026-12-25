@@ -117,19 +117,21 @@ class Snapshot:
             self.claim_stamps[str(path)]=stamp
         return self.claims
 
-    def refresh(self):
+    def refresh(self,*,verify_all=False):
         from .provenance import runtime_identity
         if self.index.runtime is None:self.index.runtime=runtime_identity(self.graph['config'])
         check=self.index.verification;check.begin();self.changed_claims.clear()
+        lazy=check.shared.available() and not verify_all
         root=Path(self.graph['config']['roots']['results'])/'.execution'/self.graph['config']['run_tag']
         present=set()
-        for path in paths(root,'*/state.json'):
+        for number,path in enumerate(paths(root,'*/state.json')):
+            if number%32==0 and getattr(check,'service',None):check.service()
             key=self.tokens.get(path.parent.name)
             if key is None:continue
             present.add(key);stamp=check.version(path)
             if self.stamps.get(key)==stamp:continue
             self.states[key]=read(path);self.stamps[key]=stamp
-            self.change(key,check.check(self.index.nodes[key],self.index.runtime))
+            self.change(key,check.check(self.index.nodes[key],self.index.runtime,shallow=lazy))
         for key in set(self.stamps)-present:
             self.change(key,False);self.states.pop(key,None);self.stamps.pop(key,None)
         if self.graph['config'].get('recovery'):
@@ -138,12 +140,12 @@ class Snapshot:
                 if key in self.index.nodes:self.change(key,check.check(self.index.nodes[key],self.index.runtime))
         # Validate the ancestry of ready consumers once per snapshot, including
         # payload versions. Unrelated completed models need no repeated reads.
-        needed=set();todo=list(self.ready)
+        needed=set();todo=[] if lazy else list(self.ready)
         while todo:
             key=todo.pop()
             for dep in self.index.nodes[key]['dependencies']:
                 if dep in self.done and dep not in needed:needed.add(dep);todo.append(dep)
-        if len(self.done)==len(self.index.nodes):needed.update(self.done)
+        if verify_all or not lazy and len(self.done)==len(self.index.nodes):needed.update(self.done)
         for key in needed:
             self.change(key,check.check(self.index.nodes[key],self.index.runtime))
         self.records()
@@ -161,12 +163,13 @@ class Snapshot:
         return self
 
     def blocked(self,max_attempts):
+        from .pool_continuation import failures
         result={}
         for key in self.index.order:
             if key in self.done:continue
             node=self.index.nodes[key]
             if node.get('availability')=='blocked':result[key]='unavailable'
-            elif self.claims.get(key,{}).get('failures',0)>=max_attempts:result[key]='retry_limit'
+            elif failures(self.graph,self.claims.get(key,{}),key)>=max_attempts:result[key]='retry_limit'
             else:
                 failed=[dep for dep in node['dependencies'] if dep in result]
                 if failed:result[key]='blocked_by:'+','.join(failed)

@@ -1,5 +1,8 @@
 # Verified scheduler continuation
 
+For the current upgrade from `e49b1fa`, use
+[shared startup verification and input-context compatibility](shared-startup-verification.md).
+
 This is an operational repair. Scientific nodes, five seeds, CV/search budgets,
 feature selection, calibration, stacking, encoder protocols and fitted-library
 source bytes are unchanged. No original result, receipt or optimizer file moves.

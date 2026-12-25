@@ -55,6 +55,9 @@ def dependency_paths(plan):
 def source_identities(plan):
     resolve=Path
     checksum=sha256
+    if os.environ.get('OMICLASS_PORTABLE'):
+        from omiclass_runtime.verification_cache import checksum as shared_checksum
+        checksum=shared_checksum
     if os.environ.get('OMICLASS_STAGE_RECOVERY_MANIFEST'):
         from omiclass_runtime.stage_adoption import resolver
         from omiclass.utils.artifacts import cached_checksum
@@ -138,9 +141,14 @@ def _prepare_shared_impl(plan, source_hashes):
         if context_path.is_file():
             context = read(context_path)
             if context['identity'] != context_identity:
-                raise ValueError('Input identities changed for this seed. Preserve old results and use --run-tag NEW_NAME.')
+                from omiclass_runtime.pool_continuation import prepared_context
+                if not os.environ.get('OMICLASS_PORTABLE') or not prepared_context(plan,source_hashes,context):
+                    raise ValueError('Input identities changed for this seed. Preserve old results and use --run-tag NEW_NAME.')
+            verify_checksum=sha256
+            if os.environ.get('OMICLASS_PORTABLE'):
+                from omiclass_runtime.verification_cache import checksum as verify_checksum
             for path, sha in context['prepared_hashes'].items():
-                if not Path(path).is_file() or sha256(path) != sha:
+                if not Path(path).is_file() or verify_checksum(path) != sha:
                     raise ValueError(f'Shared input/split changed: {path}; use a new --run-tag')
             return context
         # A crash during preparation cannot turn partial inputs into success.

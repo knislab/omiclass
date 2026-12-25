@@ -122,7 +122,7 @@ def paused(graph):
             with path.open('rb') as stream:
                 try:fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 except BlockingIOError as exc:raise ValueError('Live worker prevents fSVA retirement') from exc
-        active=[p for p in (pool/'allocations').glob('*/status.json') if read(p).get('status') in {'running','draining'}]
+        active=[p for p in (pool/'allocations').glob('*/status.json') if read(p).get('status') in {'running','draining','initializing'}]
         if active:_terminal_reports(graph,active,subprocess.run)
         yield
 
@@ -162,7 +162,8 @@ def retire(graph,*,execute=False):
         from .pool_continuation import guard
         guard(graph)
     with paused(graph),activate(config),scope(graph) as index:
-        snapshot=index.snapshot.refresh()
+        snapshot=index.snapshot.refresh(verify_all=True)
+        digest=index.verification.checksum
         for key,state in snapshot.states.items():
             if state.get('status')=='complete' and key not in snapshot.done:
                 raise ValueError('Completed stage failed verification: '+key)
@@ -202,7 +203,7 @@ def retire(graph,*,execute=False):
             worker=read(attempt/'worker_result.json');run=Path(worker['out_dir'])
             if not final.is_file() or not verified_exports(run):
                 protected.update(dependencies);continue
-            anchors={str(p):sha256(p) for p in (directory/'state.json',row['life'],Path(receipt_path),
+            anchors={str(p):digest(p) for p in (directory/'state.json',row['life'],Path(receipt_path),
                 attempt/'worker_result.json',final,run/'export_verification.json',*paths)}
             owner_pins[str(attempt.resolve())]=dict(anchors=anchors,dependencies=dependencies)
             eligible.append(row)
@@ -224,7 +225,7 @@ def retire(graph,*,execute=False):
         for path in sorted(payload_roots):
             for p in _payloads(path):
                 if str(p) in protected:continue
-                removed[str(p.resolve())]=dict(sha256=sha256(p),kind='completed_recovery_payload')
+                removed[str(p.resolve())]=dict(sha256=digest(p),kind='completed_recovery_payload')
         for p,d in candidates.items():removed[p]=dict(sha256=d,kind='cv_reference')
         # Fit-key indices and correction blocks retire together with a reference.
         reference_shas={Path(p).stem for p in candidates}
@@ -236,7 +237,7 @@ def retire(graph,*,execute=False):
             expected=hashlib.sha256(json.dumps(content,sort_keys=True,separators=(',',':')).encode()).hexdigest()
             if doc.get('content_sha256')!=expected:raise ValueError('fSVA correction index changed: '+str(p))
             if doc.get('reference_sha256') in reference_shas:
-                removed[str(p.resolve())]=dict(sha256=sha256(p),kind='correction_index')
+                removed[str(p.resolve())]=dict(sha256=digest(p),kind='correction_index')
                 block_candidates.update({str(Path(h['path']).resolve()):h['sha256'] for h in handles})
             else:block_protected.update(str(Path(h['path']).resolve()) for h in handles)
         for p,d in block_candidates.items():
@@ -245,13 +246,13 @@ def retire(graph,*,execute=False):
             removed[p]=dict(sha256=d,kind='corrected_block')
         for p in (artifacts/'fsva-fit-keys').glob('*.json'):
             if str(Path(read(p)['path']).resolve()) in candidates:
-                removed[str(p.resolve())]=dict(sha256=sha256(p),kind='fit_key')
+                removed[str(p.resolve())]=dict(sha256=digest(p),kind='fit_key')
         # Final verification before publishing deletion authority. Never accept
         # corrupted objects merely because their consumer is complete.
         inodes={};logical=0
         for path,row in removed.items():
             p=Path(path)
-            if p.is_symlink() or sha256(p)!=row['sha256']:raise ValueError('Retirement payload changed: '+path)
+            if p.is_symlink() or digest(p)!=row['sha256']:raise ValueError('Retirement payload changed: '+path)
             s=p.stat();logical+=s.st_size
             key=(s.st_dev,s.st_ino);entry=inodes.setdefault(key,[s.st_blocks*512,s.st_nlink,0]);entry[2]+=1
         report=dict(dry_run=not execute,completed_configurations=len(owners),

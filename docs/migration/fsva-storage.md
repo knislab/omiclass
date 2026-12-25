@@ -1,5 +1,8 @@
 # Filesystem admission and paused fSVA retirement
 
+Later allocations reuse [shared verification evidence](shared-startup-verification.md)
+to avoid independently rehashing historical payloads at every startup.
+
 BIU NFS v3 reported a sample reference with 162,024,718 logical bytes and
 423,184 blocks of 512 bytes (216,670,208 reported allocated bytes). The inode
 ledger is therefore diagnostic, not the capacity authority. Filesystem admission

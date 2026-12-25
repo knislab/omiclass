@@ -41,7 +41,7 @@ def verify_result(config,node,result,*,checksum=None):
             with activate(config):
                 bootstrap(config)
                 from _shared.verification import verify_receipt
-                return verify_receipt(receipt,receipt.get('fingerprint'))[0]
+                return verify_receipt(receipt,receipt.get('fingerprint'),checksum=hash_file)[0]
         if node['stage']=='core':return all(Path(p).is_file() and hash_file(p)==h for p,h in receipt['files'].items())
         if node['stage']=='predict':
             if not all((path.parent/p).is_file() and hash_file(path.parent/p)==h for p,h in receipt['artifacts'].items()):return False
@@ -49,7 +49,7 @@ def verify_result(config,node,result,*,checksum=None):
             with activate(config):
                 bootstrap(config)
                 from _shared.verification import verify_shared_dependencies
-                verify_shared_dependencies(path.parent)
+                verify_shared_dependencies(path.parent,checksum=hash_file)
     if result.get('context'):
         path=Path(result['context'])
         if hash_file(path)!=result.get('sha256'):return False
