@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-SCRIPT=Path(__file__).resolve().parents[1]/'docs/migration/deploy-scheduler-v7.sh'
+SCRIPT=Path(__file__).resolve().parents[1]/'docs/migration/deploy-scheduler-v8.sh'
 
 
 def driver():
@@ -59,14 +59,49 @@ def test_tmux_environment_preserves_absent_locale_and_python_variables(tmp_path,
 
 
 def test_recheck_distinguishes_live_allocations_from_a_new_budget_request(tmp_path):
-    code=driver();code.update(PY=Path('/fixture/python'),REPO=tmp_path,environment=lambda:{})
+    code=driver();code.update(PY=Path('/fixture/python'),REPO=tmp_path,SOURCE='fixture-source',environment=lambda:{})
     calls=[]
     code['run']=lambda args,**kwargs:calls.append(args) or '{}'
     code['queue']=lambda:[]
     code['probe'](tmp_path/'plan','after',tmp_path)
     assert calls[-1][-1]=='0'
+
     code['queue']=lambda:[dict(job='101',state='RUNNING')]
     code['probe'](tmp_path/'plan','after',tmp_path)
     assert calls[-1][-1]=='1'
     code['probe'](tmp_path/'plan','before',tmp_path)
     assert calls[-1][-1]=='0'
+
+
+def test_stop_disables_only_the_matching_previous_wrapper_before_signalling(tmp_path,monkeypatch):
+    from omiclass_runtime.io import atomic
+    previous=tmp_path/'previous';previous.mkdir();old=tmp_path/'old.plan.json';calls=[]
+    atomic(previous/'journal.json',dict(manifest=str(old)))
+    code=driver();code.update(P=Path,OLD=old,PREVIOUS=previous,watchers=lambda:[],free_lock=lambda p:True,
+        starttime=lambda pid:'same')
+    def signal(pid,number):
+        assert (previous/'STOP').exists();calls.append(pid)
+    monkeypatch.setattr(code['os'],'kill',signal)
+    code['stop_previous']([(123,'same',old),(456,'stale',old)])
+    assert calls==[123]
+    (previous/'STOP').unlink();atomic(previous/'journal.json',dict(manifest=str(tmp_path/'unrelated.plan.json')))
+    with pytest.raises(RuntimeError,match='another manifest'):code['stop_previous']([(123,'same',old)])
+    assert not (previous/'STOP').exists() and calls==[123]
+
+
+def test_cleanup_retries_only_estale_with_the_same_saved_plan(monkeypatch):
+    code=driver();code.update(environment=lambda:{},say=lambda text:None)
+    monkeypatch.setattr(code['time'],'sleep',lambda seconds:None)
+    arguments=['storage','--cleanup-plan','immutable.json','--execute'];calls=[]
+    def run(args,**kwargs):
+        calls.append(list(args))
+        if len(calls)==1:raise RuntimeError('OSError: [Errno 116] Stale file handle')
+        return '{"dry_run": false}'
+    code['run']=run
+    assert code['execute_cleanup'](arguments)=={'dry_run':False}
+    assert calls==[arguments,arguments]
+    def invalid(args,**kwargs):
+        calls.append(list(args));raise RuntimeError('Cleanup payload checksum changed')
+    code['run']=invalid
+    with pytest.raises(RuntimeError,match='checksum changed'):code['execute_cleanup'](arguments)
+    assert len(calls)==3

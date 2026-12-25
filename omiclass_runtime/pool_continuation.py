@@ -24,7 +24,7 @@ ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
     'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
     'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption',
     'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement','verification_cache',
-    'graph','benchmark_selection')}
+    'graph','benchmark_selection','fsva_exclusion_cleanup')}
 ALLOWED.add('full_runs/_shared/verification.py')
 ALLOWED.add('full_runs/_shared/inputs.py')
 _certificates={}
@@ -204,14 +204,19 @@ def _reviewed_selection_sources(git, before, after):
     for path, (old, new) in edits.items():
         if before.get(path) == after.get(path):continue
         original = git.read(path)
-        if original.count(old) != 1 or hashlib.sha256(original.replace(old,new)).hexdigest() != after.get(path):
+        expected=original.replace(old,new) if original.count(old)==1 else original
+        if path=='full_runs/_shared/catalogue.py':
+            line=b"    if configuration=='expression__limma__omiclass':return 'excluded'\n"
+            extension=b"    if task not in {'cll/internal','cll/dkfz'} and 'fsva_exact' in configuration.split('__'):return 'excluded'\n"
+            if extension not in expected:expected=expected.replace(line,line+extension)
+        if hashlib.sha256(expected).hexdigest() != after.get(path):
             raise ValueError('Unreviewed benchmark/scientific source change: ' + path)
         approved.add(path)
     return approved
 
 
 def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False,
-            retry_input_errors=False,exclude_expression_omiclass=False):
+            retry_input_errors=False,exclude_expression_omiclass=False,exclude_fsva=False):
     from .provenance import source_inventory,runtime_identity
     from .recovery import GitSource,legacy_functions
     from .pool_queue import directory,execution_identity
@@ -238,9 +243,9 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
             raise ValueError('Dependency locks differ')
     target=copy.deepcopy(old);target['source_manifest']=after
     selection = None
-    if exclude_expression_omiclass:
+    if exclude_expression_omiclass or exclude_fsva:
         from .benchmark_selection import restrict
-        target, selection = restrict(target)
+        target, selection = restrict(target,exclude_fsva=exclude_fsva)
     target_ids = {n['id'] for n in target['nodes']}
     if filesystem_storage:
         storage=target['config']['pool'].setdefault('storage',{})

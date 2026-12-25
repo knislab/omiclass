@@ -179,6 +179,8 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
         from .benchmark_selection import EXCLUDED
         payload['benchmark_policy']=dict(excluded_configuration='expression__none__omiclass',
             excluded_configurations=list(EXCLUDED),
+            excluded_methods=['fsva_exact'],
+            excluded_method_scope='non_cll',
             supplementary_workflow='cll/internal',supplementary_stage_ids=[n['id'] for n in nodes
                 if n['stage']=='classify' and benchmark_scope(n['task'],n['key'])=='supplementary'])
         payload['identity']=identity(payload)

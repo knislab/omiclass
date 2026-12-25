@@ -3,9 +3,23 @@ import copy
 
 EXCLUDED = ('expression__none__omiclass', 'expression__limma__omiclass')
 PRIMARY_GROUPS = ('expression__none', 'expression__limma')
+CLL = {'cll/internal', 'cll/dkfz'}
 
 
-def restrict(graph):
+def is_fsva(node):
+    """Read method identity, including compact encoder and prediction descriptors."""
+    if node.get('task') in CLL:return False
+    values = [node.get('key'), node.get('condition'), node.get('correction')]
+    for field in ('job', 'source_job'):
+        job = node.get(field) or {}
+        values.extend(job.get(k) for k in ('id', 'comparison_group', 'condition', 'correction'))
+        cfg = job.get('kwargs') or {}
+        values.extend((cfg.get('batch_correction', {}).get('algorithm'),
+                       cfg.get('foundation', {}).get('correction')))
+    return any(isinstance(v,str) and 'fsva_exact' in v.split('__') for v in values)
+
+
+def restrict(graph, *, exclude_fsva=False):
     """Drop excluded fits/predictions and publish separate retained-family comparisons.
 
     This operates on a verified producer graph, never on scientific payloads.
@@ -13,7 +27,8 @@ def restrict(graph):
     Unknown consumers of replaced comparisons fail closed.
     """
     target = copy.deepcopy(graph)
-    removed = {n['id'] for n in graph['nodes'] if (
+    fsva = {n['id'] for n in graph['nodes'] if exclude_fsva and is_fsva(n)}
+    removed = fsva | {n['id'] for n in graph['nodes'] if (
         n['stage'] == 'classify' and n['key'] in EXCLUDED or
         (n.get('source_job') or {}).get('id') in EXCLUDED)}
     replaced = {}; nodes = []
@@ -45,6 +60,8 @@ def restrict(graph):
             raise ValueError('Unsupported downstream dependency on excluded work: ' + node['id'])
     target['nodes'] = nodes
     target.setdefault('benchmark_policy', {}).update(excluded_configurations=list(EXCLUDED))
+    if exclude_fsva:target['benchmark_policy'].update(excluded_methods=['fsva_exact'],excluded_method_scope='non_cll')
     return target, dict(excluded_configurations=list(EXCLUDED),
         excluded_stage_ids=sorted(removed), replaced_comparisons=replaced,
-        added_stage_ids=sorted(replaced.values()))
+        added_stage_ids=sorted(replaced.values()), **(
+            dict(exclude_fsva=True,fsva_excluded_stage_ids=sorted(fsva)) if exclude_fsva else {}))

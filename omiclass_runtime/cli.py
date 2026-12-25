@@ -61,6 +61,8 @@ def parser():
         help='Credit only logged implementation-identity failures whose historical inputs/tasks pass verification')
     scheduler_continue.add_argument('--exclude-expression-omiclass',action='store_true',
         help='Archive none/limma expression Omiclass stages and replace their comparisons; preserve all historical payloads')
+    scheduler_continue.add_argument('--exclude-fsva',action='store_true',
+        help='Archive all exact-fSVA non-CLL stages, preserving scientific results and producer evidence')
     recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
     recover_preview.add_argument('--manifest',type=Path,required=True)
     recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
@@ -111,6 +113,8 @@ def parser():
     storage.add_argument('--cleanup',action='store_true');storage.add_argument('--execute',action='store_true')
     storage.add_argument('--policy',choices=('full','resume','prediction'))
     storage.add_argument('--retire-fsva',action='store_true',help='Verify and retire completed CV fSVA state during a controlled pause; dry-run unless --execute')
+    storage.add_argument('--retire-excluded-fsva',action='store_true',help='Plan or execute verified cleanup of excluded fSVA execution state while paused')
+    storage.add_argument('--cleanup-plan',type=Path,help='Saved excluded-fSVA cleanup plan; required for execution')
     fs=sub.add_parser('filesystem',help='Explicit small filesystem test or cross-node visibility check')
     fs.add_argument('--path',type=Path,required=True)
     fs.add_argument('--publish',action='store_true');fs.add_argument('--observe-sha256')
@@ -169,7 +173,7 @@ def main(argv=None):
             from .pool_continuation import prepare
             result=prepare(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute,
                 filesystem_storage=args.filesystem_storage,retry_input_errors=args.retry_input_identity_errors,
-                exclude_expression_omiclass=args.exclude_expression_omiclass)
+                exclude_expression_omiclass=args.exclude_expression_omiclass,exclude_fsva=args.exclude_fsva)
             emit(result)
         elif args.command=='recovery-continue':
             from .stage_adoption import continue_recovery
@@ -287,7 +291,14 @@ def main(argv=None):
             return 0 if result['valid'] and not result['blockers'] and result.get('environment',{}).get('valid',True) else 2
         elif args.command=='storage':
             from .storage import cleanup,report
-            if args.retire_fsva:
+            if args.cleanup_plan and not args.retire_excluded_fsva:
+                raise ValueError('--cleanup-plan requires --retire-excluded-fsva')
+            if args.retire_excluded_fsva:
+                if args.cleanup or args.retire_fsva or not args.cleanup_plan:
+                    raise ValueError('Excluded-fSVA cleanup requires --cleanup-plan and no other cleanup mode')
+                from .fsva_exclusion_cleanup import cleanup as excluded_cleanup
+                emit(excluded_cleanup(graph,args.cleanup_plan,execute=args.execute))
+            elif args.retire_fsva:
                 if args.cleanup:raise ValueError('Select either general cleanup or fSVA retirement')
                 from .fsva_retirement import retire
                 emit(retire(graph,execute=args.execute))

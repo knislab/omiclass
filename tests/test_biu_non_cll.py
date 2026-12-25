@@ -72,13 +72,15 @@ def test_full_non_cll_plan_has_all_seeds_and_no_blocked_or_duplicate_dependencie
     assert len(graph['tasks'])==18 and graph['seeds']==[11,61,73,80,89]
     assert not {'cll/internal','cll/dkfz'} & set(graph['tasks'])
     assert report['unsupported_workflows']==['ra/internal','ra/peac','ra/r4ra']
-    assert report['stages']==dict(prepare=80,classify=11180,normalize=505,extract=505,compare=2320,
-                                  predict=2690,**{'predict-normalize':2400,'predict-extract':2400})
-    assert (report['total_stages'],report['cpu_stages'],report['gpu_stages'])==(22080,19175,2905)
-    assert report['unsupported_stages']==11160 and report['maximum_concurrent_allocations']==7
+    assert report['stages']==dict(prepare=80,classify=11020,normalize=505,extract=505,compare=2280,
+                                  predict=2650,**{'predict-normalize':2400,'predict-extract':2400})
+    assert (report['total_stages'],report['cpu_stages'],report['gpu_stages'])==(21840,18935,2905)
+    assert report['unsupported_stages']==11115 and report['maximum_concurrent_allocations']==7
     nodes={n['id']:n for n in graph['nodes']};assert len(nodes)==len(graph['nodes'])
     assert all(set(n['dependencies'])<=nodes.keys() and n['availability']=='eligible' for n in nodes.values())
     assert not any(n['key'] in {'expression__none__omiclass','expression__limma__omiclass'} for n in nodes.values())
+    from omiclass_runtime.benchmark_selection import is_fsva
+    assert not any(is_fsva(n) for n in nodes.values())
     assert not any(n.get('source_task') in tool.EXCLUDED for n in nodes.values())
     assert report['input_preflight_checked'] is False
     assert (Path(report['manifest']).parent/'unsupported.json').is_file()
@@ -93,6 +95,7 @@ def test_supervisor_replaces_only_missing_single_allocation_slots(prepared,monke
                    dict(unfinished=0,useful=0,ready_pools=[],terminal={})])
     monkeypatch.setattr(supervisor,'state',lambda g:next(statuses))
     monkeypatch.setattr(supervisor,'active',lambda *a:{'cpu512_a','l4_a'})
+    monkeypatch.setattr(supervisor,'storage_admission',lambda g,n,t:{p:dict(admissible=True) for p in n})
     monkeypatch.setattr('omiclass_runtime.pool_slurm.submit',lambda *a,**kw:calls.append(kw))
     result=supervisor.watch(graph,execute=True,timeout=2,interval=.01,sleep=lambda n:None)
     assert result['status']=='complete'

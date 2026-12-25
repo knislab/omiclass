@@ -134,17 +134,40 @@ def _handles(path):
     return {str(Path(v['path']).resolve()):v['sha256'] for v in values}
 
 
+def _fitted_roots(path):
+    for name in ('preprocessing','stacking-bases','final-fits'):
+        root=path/name
+        if root.is_symlink():raise ValueError('Disposable execution namespace is symlinked')
+        yield root
+
+
 def _payloads(path):
     # Keep diagnostics, optimizer trial history and stable lock inodes. Only
     # completed cache/checkpoint payloads and their commit markers are retired.
-    for p in path.rglob('*.joblib'):
-        # Preserve completed search proposals/fold scores, CV/OOF arrays and
-        # candidate evidence. Only disposable fitted-state namespaces qualify.
-        if not set(p.relative_to(path).parts)&{'preprocessing','stacking-bases','final-fits'}:continue
-        if p.is_file() and not p.is_symlink():
-            yield p
-            marker=p.parent/'complete.json'
-            if marker.is_file():yield marker
+    # Do not walk scientific search/OOF trees just to exclude them afterwards.
+    for root in _fitted_roots(path):
+        for p in root.rglob('*.joblib'):
+            if p.is_file() and not p.is_symlink():
+                yield p
+                marker=p.parent/'complete.json'
+                if marker.is_file():yield marker
+
+
+def publish(graph,owners,removed,report):
+    """Commit existing retirement authority before any unlink; producer bytes stay put."""
+    from .pool_queue import execution_identity
+    doc=dict(format=FORMAT,created_at=time.time(),execution_identity=execution_identity(graph),
+             graph_identity=graph['identity'],owners=owners,removed=removed,
+             report={k:v for k,v in report.items() if k!='release'})
+    base=location(graph['config']);temporary=base/'pending.json'
+    atomic(temporary,doc);key=sha256(temporary);target=base/(key+'.json')
+    os.replace(temporary,target)
+    import copy
+    registry=copy.deepcopy(_index(graph['config']))
+    registry['files'].update({p:key for p in removed})
+    for p in owners:registry['attempts'].setdefault(p,[]).append(key)
+    atomic(base/'index.json',registry)
+    return target
 
 
 def retire(graph,*,execute=False):
@@ -263,16 +286,7 @@ def retire(graph,*,execute=False):
             retained_reason='Final inference pins, unfinished owners, unknown owners and still-shared caches are retained',
             release=removed)
         if not execute or not removed:return report
-        doc=dict(format=FORMAT,created_at=time.time(),execution_identity=execution_identity(graph),
-                 graph_identity=graph['identity'],owners=owners,removed=removed,report={k:v for k,v in report.items() if k!='release'})
-        base=location(config);temporary=base/'pending.json'
-        atomic(temporary,doc);key=sha256(temporary);target=base/(key+'.json')
-        os.replace(temporary,target)
-        import copy
-        registry=copy.deepcopy(_index(config))
-        registry['files'].update({p:key for p in removed})
-        for p in owners:registry['attempts'].setdefault(p,[]).append(key)
-        atomic(base/'index.json',registry)  # Authority survives interruption before/during unlink.
+        target=publish(graph,owners,removed,report)
         # Commit markers disappear before their payloads; all lock files remain.
         for path in sorted(removed,key=lambda p:(Path(p).name!='complete.json',p)):
             Path(path).unlink(missing_ok=True)

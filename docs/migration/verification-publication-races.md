@@ -131,9 +131,13 @@ release does not silently expand paid allocation limits.
 
 The subsequent [benchmark selection](../benchmark-policy.md) also excludes
 `expression__limma__omiclass`; exact-fSVA/frozen-quantile Omiclass stay enabled.
-Use [the current automated deployment](deploy-scheduler-v7.sh) for the existing
+Use [the current automated deployment](deploy-scheduler-v8.sh) for the existing
 22,130-stage scheduler-v6 run. It includes the concurrency repair and the explicit
 `pool-continue --exclude-expression-omiclass` migration to 22,080 scheduled stages,
 without deleting historical work or changing the fSVA guard. Earlier commands
 in this report describe the concurrency-only upgrade and do not apply the new
 selection unless that continuation flag is supplied.
+
+The current combined deployment is [scheduler-v8](fsva-exclusion.md), from
+`3c5b24d`/scheduler-v7, temporarily excluding exact fSVA and retiring only verified
+unneeded execution state. The original fSVA fingerprint remains unchanged.

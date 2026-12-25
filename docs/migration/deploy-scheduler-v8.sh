@@ -6,10 +6,10 @@ umask 077
 ROOT=/private/knisbacher-lab/omiclass-benchmark
 RELEASE=${OMICLASS_DEPLOY_COMMIT:?Set OMICLASS_DEPLOY_COMMIT to the approved full commit hash}
 [[ "$RELEASE" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: Expected a full commit hash."; exit 1; }
-D="$ROOT/logs/deploy-scheduler-v7-${RELEASE:0:12}"
+D="$ROOT/logs/deploy-scheduler-v8-${RELEASE:0:12}"
 PY=/home/ls/katzm/omiclass_project/envs/omiclass-native/bin/python
 [[ -z ${SLURM_JOB_ID:-} ]] || { echo 'ERROR: Run on a login node, outside Slurm.'; exit 1; }
-[[ -x "$PY" && -r "$ROOT/intermediates/scheduler-v6/continued.plan.json" ]] || { echo 'ERROR: Interpreter or scheduler-v6 plan missing.'; exit 1; }
+[[ -x "$PY" && -d "$ROOT/intermediates/scheduler-v7" ]] || { echo 'ERROR: Interpreter or scheduler-v7 plan missing.'; exit 1; }
 for c in tmux flock git squeue sacct scancel; do command -v "$c" >/dev/null || { echo "ERROR: Missing command: $c"; exit 1; }; done
 mkdir -p "$D"
 exec 9>"$D/launch.lock"
@@ -22,8 +22,15 @@ ROOT=P('/private/knisbacher-lab/omiclass-benchmark')
 REPO=P('/home/ls/katzm/omiclass_project/omiclass')
 PY=REPO.parent/'envs/omiclass-native/bin/python'
 TARGET=os.environ['OMICLASS_DEPLOY_COMMIT']
-D=ROOT/('logs/deploy-scheduler-v7-'+TARGET[:12])
-OLD=ROOT/'intermediates/scheduler-v6/continued.plan.json'
+D=ROOT/('logs/deploy-scheduler-v8-'+TARGET[:12])
+SOURCE='3c5b24df696091ce791343fe36cb4d2e91e650b6'
+PREVIOUS=ROOT/('logs/deploy-scheduler-v7-'+SOURCE[:12])
+OLD=ROOT/'intermediates/scheduler-v7/continued.plan.json'
+if (PREVIOUS/'active-manifest.json').is_file():
+    prior=json.loads((PREVIOUS/'active-manifest.json').read_text())
+    if prior.get('commit')!=SOURCE:raise RuntimeError('Unexpected previous deployment commit')
+    OLD=P(prior['manifest'])
+if not OLD.resolve().is_relative_to((ROOT/'intermediates/scheduler-v7').resolve()):raise RuntimeError('Previous manifest escapes scheduler-v7')
 SESSION='omiclass-benchmark'
 USER=pwd.getpwuid(os.getuid()).pw_name
 J=D/'journal.json'
@@ -49,6 +56,17 @@ def run(a,timeout=120,env=None):
                 say('Still working: '+shlex.join(a[:5]))
         if p.returncode:raise RuntimeError(f'Command failed ({p.returncode}): {shlex.join(a)}\n{err[-6000:]}\n{out[-2000:]}')
         return out
+
+def execute_cleanup(arguments):
+    # Retry the whole verified transaction with its identical immutable plan;
+    # never retry an ambiguous unlink/publication without revalidation.
+    deadline=time.monotonic()+10800
+    for attempt in range(1,5):
+        try:return json.loads(run(arguments,timeout=max(1,deadline-time.monotonic()),env=environment()))
+        except RuntimeError as error:
+            if 'Stale file handle' not in str(error) or attempt==4 or time.monotonic()+30*attempt>=deadline:raise
+            say('NFS ESTALE during cleanup; revalidating the same saved plan before continuation')
+            time.sleep(30*attempt)
 
 def graph(p):
     g=load(p);need(g['identity']==ident({k:v for k,v in g.items() if k!='identity'}),'Plan identity mismatch: '+str(p));return g
@@ -126,7 +144,7 @@ from omiclass_runtime.pool_slurm import preview
 from omiclass_runtime.allocation_budget import Budget
 from omiclass_runtime.io import read
 from omiclass_runtime.pool_queue import cancel_path
-p,mode,repo,work,live=sys.argv[1:];g=checked_graph(pathlib.Path(p));c=g['config'];doc=certificate(g)
+p,mode,repo,work,source,live=sys.argv[1:];g=checked_graph(pathlib.Path(p));c=g['config'];doc=certificate(g)
 assert sys.version_info[:2]==(3,10),'Wrong Python'
 assert pathlib.Path(c['commands']['python']).resolve()==pathlib.Path(sys.executable).resolve(),'CPU interpreter differs'
 assert pathlib.Path(c['bert_python']).resolve()==pathlib.Path(sys.executable).resolve(),'BERT interpreter differs'
@@ -137,32 +155,34 @@ installed=read(pathlib.Path(work)/'framework-sources.json');site=pathlib.Path(sy
 for name,sha in installed.items():
     assert hashlib.sha256((site/name).read_bytes()).hexdigest()==sha,'Installed framework file differs: '+name
 if mode=='before':
-    GitSource(repo,'600e08d').verify(g['source_manifest']);_guard(g,installed=False,verify_files=False)
+    GitSource(repo,source).verify(g['source_manifest']);_guard(g,installed=False,verify_files=False)
     for name,sha in installed.items():
-        if name in g['source_manifest']:assert sha==g['source_manifest'][name],'Installed source differs from scheduler-v6: '+name
+        if name in g['source_manifest']:assert sha==g['source_manifest'][name],'Installed source differs from scheduler-v7: '+name
     print(json.dumps(dict(runtime=doc['runtime'],installed_files=len(installed))))
 else:
-    from omiclass_runtime.benchmark_selection import restrict,EXCLUDED
+    from omiclass_runtime.benchmark_selection import restrict,EXCLUDED,is_fsva
+    from omiclass_runtime.pool_supervisor import storage_admission
     doc=certificate(g)
     producer=checked_graph(pathlib.Path(doc['producer_plan']['path']))
-    expected,selection=restrict(producer)
-    assert len(g['nodes'])==22080,'Unexpected reduced stage count'
-    assert len(selection['excluded_stage_ids'])==50 and len(selection['replaced_comparisons'])==40,'Unexpected benchmark exclusion counts'
+    expected,selection=restrict(producer,exclude_fsva=True)
+    assert len(g['nodes'])==21840,'Unexpected reduced stage count'
+    assert len(selection['fsva_excluded_stage_ids'])==240 and not selection['replaced_comparisons'],'Unexpected benchmark exclusion counts'
     assert g['nodes']==expected['nodes'],'Unexpected retained scientific DAG changes'
     assert doc['benchmark_selection']==selection,'Benchmark selection certificate differs'
-    assert not any(n['stage']=='classify' and n['key'] in EXCLUDED or (n.get('source_job') or {}).get('id') in EXCLUDED for n in g['nodes']),'Excluded expression work remains scheduled'
+    assert not any(is_fsva(n) or n['stage']=='classify' and n['key'] in EXCLUDED or (n.get('source_job') or {}).get('id') in EXCLUDED for n in g['nodes']),'Excluded expression work remains scheduled'
     for name,sha in installed.items():assert hashlib.sha256((pathlib.Path(repo)/name).read_bytes()).hexdigest()==sha,'Refresh differs from checkout: '+name
     guard(g,full=False)
     assert not cancel_path(g).exists(),'Cancellation marker present; do not clear it with --resume'
-    with scope(g): s=state(g);v=preview(g)
+    with scope(g):
+        s=state(g);v=preview(g);admission=storage_admission(g,s['ready_pools'],s['terminal'])
     assert not v['uncovered'],'Uncovered stages in submission preview'
     budgets={}
     for name in c['pool']['pools']:
         b=Budget(g,name,'preview');r=read(b.path) if b.path.exists() else {}
         used=sum(x['charged_seconds'] for x in r.values())
         budgets[name]=dict(cycles_used=len(r),cycles_limit=b.cycles,charged_seconds=used,limit_seconds=b.maximum,next_allocation_seconds=b.wall,admissible=len(r)<b.cycles and used+b.wall<=b.maximum)
-    assert s['useful']==0 or live=='1' or any(budgets[n]['admissible'] for n in s['ready_pools']),'No ready work with remaining approved allocation budget'
-    print(json.dumps(dict(frontier=s,preview=v,budgets=budgets)))
+    assert s['useful']==0 or live=='1' or any(budgets[n]['admissible'] and admission.get(n,{}).get('admissible') for n in s['ready_pools']),'No ready work fits storage and existing allocation budgets: '+json.dumps(dict(storage=admission,budgets=budgets))
+    print(json.dumps(dict(frontier=s,preview=v,budgets=budgets,storage_admission=admission)))
 '''
 
 def descriptor_limit():
@@ -188,7 +208,7 @@ def managed(k):
         'OMICLASS_NATIVE_CONFIG','OMICLASS_MEMORY_CACHE_MB','OMICLASS_MODELS_ROOT','OMICLASS_BULKRNABERT_BASE_PYTHON','OMICLASS_BULKRNABERT_PYTHON'}
 
 def probe(plan,mode,work):
-    return json.loads(run([PY,'-I','-B','-c',PROBE,plan,mode,REPO,work,'1' if mode=='after' and queue() else '0'],timeout=1800,env=environment()))
+    return json.loads(run([PY,'-I','-B','-c',PROBE,plan,mode,REPO,work,SOURCE,'1' if mode=='after' and queue() else '0'],timeout=1800,env=environment()))
 
 def watch():
     descriptor_limit()
@@ -217,11 +237,24 @@ def watch():
             if 'Stale file handle' not in text or attempt==4:raise RuntimeError(text[-6000:])
             time.sleep(30*attempt)
 
+def stop_previous(ws):
+    # Disable the supported wrapper before signalling its child; no retry can
+    # restart an old supervisor while allocations are draining.
+    if PREVIOUS.is_dir():
+        prior=load(PREVIOUS/'journal.json')
+        need(P(prior.get('manifest','/')).resolve()==OLD.resolve(),'Previous wrapper belongs to another manifest')
+        (PREVIOUS/'STOP').touch(exist_ok=True)
+    for pid,stamp,_ in ws:
+        if starttime(pid)==stamp:os.kill(pid,signal.SIGINT)
+    deadline=time.monotonic()+360
+    while (watchers() or not free_lock(PREVIOUS/'watcher.lock')) and time.monotonic()<deadline:time.sleep(2)
+    need(not watchers() and free_lock(PREVIOUS/'watcher.lock'),'Supervisor did not stop; no code changed and no force-kill performed')
+
 def deploy():
     descriptor_limit()
     os.environ['GIT_TERMINAL_PROMPT']='0'
     need(not os.environ.get('SLURM_JOB_ID'),'Run this on a login node, outside Slurm')
-    need(len(G['nodes'])==22130 and set(G['seeds'])=={11,61,73,80,89},'Unexpected benchmark graph/seeds')
+    need(len(G['nodes'])==22080 and set(G['seeds'])=={11,61,73,80,89},'Unexpected benchmark graph/seeds')
     distribution=collections.Counter()
     for pool in POOLS.values():
         a=pool['allocation'];distribution[a['partition']]+=pool.get('allocations',1)
@@ -229,13 +262,14 @@ def deploy():
     need(distribution=={'cpu512G-48h':2,'cpu192G-48h':3,'L4-12h':2},'Unexpected approved allocation distribution')
     for name in ('results','intermediates','artifacts','cache','checkpoints','logs'):
         need(P(C['roots'][name]).resolve().is_relative_to(ROOT.resolve()),'Durable output root lies outside this benchmark: '+name)
+        need(P(C['roots'][name]).stat().st_dev==ROOT.stat().st_dev,'Durable roots span multiple filesystems; storage accounting needs review: '+name)
     need(not any(n['task'] in {'cll/internal','cll/dkfz'} or n.get('key')=='expression__none__omiclass' or (n.get('job') or {}).get('id')=='expression__none__omiclass' or (n.get('source_job') or {}).get('id')=='expression__none__omiclass' for n in G['nodes']),'Unexpected CLL/full-expression Omiclass stage')
     need(P(C['source_root']).resolve()==REPO.resolve() and C.get('runtime','local')=='local','Unexpected checkout/runtime')
     need(C['pool']['storage'].get('admission')=='filesystem' and C['pool']['storage'].get('minimum_free_gib',0)>=100,'Filesystem storage safety margin is not configured')
-    need(shutil.disk_usage(ROOT).free>100*1024**3,'Less than 100 GiB available')
+    need(shutil.disk_usage(ROOT).free>1024**3,'Need at least 1 GiB of metadata headroom for verified cleanup; job admission retains 100 GiB')
     need(not (POOL/('cancel-'+EXEC+'.json')).exists(),'Cancellation marker exists; refusing to reset failures')
     need(not run(['git','status','--porcelain','--untracked-files=no']).strip(),'Tracked checkout changes; preserve and review them first')
-    head=run(['git','rev-parse','HEAD']).strip();source=run(['git','rev-parse','600e08d^{commit}']).strip()
+    head=run(['git','rev-parse','HEAD']).strip();source=run(['git','rev-parse',SOURCE+'^{commit}']).strip()
     need(head in {source,TARGET},'Unexpected current Git commit: '+head)
     work=REPO.parent/'envs/.omiclass-native-install';install=load(work/'installation.json')
     need({'conda','pip'}<=set(install['completed']),'Original dependency installation is incomplete; refusing environment rebuild')
@@ -252,13 +286,15 @@ def deploy():
             ws=watchers();need(len(ws)<=1,'More than one supervisor found')
             need(all(p==OLD.resolve() for _,_,p in ws),'An unexpected successor supervisor is active before verification')
             need(ws or free_lock(POOL/('supervisor-'+EXEC+'.lock')),'Supervisor is owned by an unidentified process')
-            need(ws or (D/'runtime-environment.json').exists(),'Old supervisor environment unavailable; cannot safely reconstruct locale/R environment')
+            need(ws or (D/'runtime-environment.json').exists() or (PREVIOUS/'runtime-environment.json').exists(),'Old supervisor environment unavailable; cannot safely reconstruct locale/R environment')
             if ws:
                 # Confirm ownership by the named tmux session, not by a broad process-name match.
                 need(tmux_owned(ws[0][0]),'Supervisor is not owned by the expected tmux session')
                 raw=P(f'/proc/{ws[0][0]}/environ').read_bytes().split(b'\0')
                 env={k:v for x in raw if b'=' in x for k,v in [x.decode().split('=',1)] if managed(k)}
                 save(D/'runtime-environment.json',env)
+            elif (PREVIOUS/'runtime-environment.json').exists():
+                save(D/'runtime-environment.json',load(PREVIOUS/'runtime-environment.json'))
             save(D/'installation-before.json',probe(OLD,'before',work))
             save(D/'supervisor-before.json',[dict(pid=pid,start=stamp,manifest=str(path)) for pid,stamp,path in ws])
             initial=completed(G);save(D/'before-drain.json',initial);save(D/'before-slurm.json',queue())
@@ -279,11 +315,7 @@ def deploy():
                 for p in logs:
                     with p.open('rb') as src:src.seek(max(0,p.stat().st_size-16000));tail=src.read().decode(errors='replace')
                     f.write('\nFILE '+str(p)+'\n'+tail+'\n')
-            for pid,stamp,_ in ws:
-                if starttime(pid)==stamp:os.kill(pid,signal.SIGINT)
-            deadline=time.monotonic()+180
-            while watchers() and time.monotonic()<deadline:time.sleep(2)
-            need(not watchers(),'Supervisor did not stop; no code changed and no force-kill performed')
+            stop_previous(ws)
             signalled=set();deadline=time.monotonic()+2700
             while True:
                 live=queue()
@@ -317,27 +349,47 @@ def deploy():
         flags=['--from-lock'] if install.get('from_lock') else ['--resolve']
         (D/'framework-refresh.log').write_text(run([PY,'-I','-B',REPO/'tools/install_native.py','--prefix',prefix,'--resume','--refresh-framework',*flags],timeout=1800))
         if not s.get('manifest'):
-            dest=P(s.get('destination',ROOT/'intermediates/scheduler-v7'))
+            dest=P(s.get('destination',ROOT/'intermediates/scheduler-v8'))
             # Preserve partial publications from earlier interruptions; never overwrite them.
             if (dest/'continued.plan.json').is_file():s['manifest']=str(dest/'continued.plan.json')
             else:
-                while dest.exists():dest=ROOT/'intermediates/scheduler-v7'/('retry-'+str(time.time_ns()))
+                while dest.exists():dest=ROOT/'intermediates/scheduler-v8'/('retry-'+str(time.time_ns()))
                 s['destination']=str(dest);save(J,s)
                 say('Verifying scientific continuation once, while all allocations are stopped')
-                report=json.loads(run([PY,'-I','-B','-m','omiclass_runtime','pool-continue','--manifest',OLD,'--source-commit','600e08d','--destination',dest,'--exclude-expression-omiclass','--execute'],timeout=10800,env=environment()))
+                report=json.loads(run([PY,'-I','-B','-m','omiclass_runtime','pool-continue','--manifest',OLD,'--source-commit',SOURCE,'--destination',dest,'--exclude-expression-omiclass','--exclude-fsva','--execute'],timeout=10800,env=environment()))
                 save(D/'continuation-report.json',report);s['manifest']=report['manifest']
             save(J,s)
         new=graph(s['manifest']);binding=new['config']['continuation'];cert=load(binding['manifest'])
         need(digest(binding['manifest'])==binding['sha256'],'New continuation certificate checksum differs')
         need(cert['producer_plan']==dict(path=str(OLD.resolve()),sha256=digest(OLD)),'Continuation has an unexpected parent plan')
         need({k:v for k,v in new['config'].items() if k not in {'continuation','_config_path'}}=={k:v for k,v in C.items() if k not in {'continuation','_config_path'}},'Runtime/resource configuration changed')
-        need(cert['completed']==load(D/'after-drain.json')['completed'],'Continuation does not preserve the exact completed-stage frontier')
+        need(cert['completed']==dict(load(C['continuation']['manifest'])['completed'],**load(D/'after-drain.json')['completed']),'Continuation does not preserve the exact completed-stage frontier')
         need(cert['retry_credits']==load(C['continuation']['manifest']).get('retry_credits',{}),'Historical retry credits changed')
         need(cert['report']['valid'] and cert['report']['checkpoints_unchanged'] and not cert['report']['scientific_work_executed'],'Continuation compatibility checks failed')
         need(protected()==load(D/'protected-before.json'),'Failure histories, allocation budgets or retirement certificates changed')
         need(not queue() and not watchers(),'Unexpected execution during continuation verification')
         s['manifest_sha256']=digest(s['manifest']);save(J,s)
     need(run(['git','rev-parse','HEAD']).strip()==TARGET and digest(s['manifest'])==s['manifest_sha256'],'Verified deployment changed')
+    if not s.get('cleaned'):
+        need(not queue() and not watchers() and free_lock(PREVIOUS/'watcher.lock'),'Cleanup requires a fully paused benchmark')
+        cleanup_plan=D/'excluded-fsva-cleanup.plan.json'
+        preview=json.loads(run([PY,'-I','-B','-m','omiclass_runtime','storage','--manifest',s['manifest'],
+            '--retire-excluded-fsva','--cleanup-plan',cleanup_plan],timeout=10800,env=environment()))
+        save(D/'cleanup-preview.json',preview)
+        need(preview['dry_run'] and preview['plan_sha256']==digest(cleanup_plan),'Cleanup preview failed identity verification')
+        say('Verified excluded-fSVA cleanup preview: '+json.dumps(preview))
+        reclaimed=execute_cleanup([PY,'-I','-B','-m','omiclass_runtime','storage','--manifest',s['manifest'],
+            '--retire-excluded-fsva','--cleanup-plan',cleanup_plan,'--execute'])
+        save(D/'cleanup-result.json',reclaimed)
+        need(not reclaimed['dry_run'] and reclaimed['plan_sha256']==preview['plan_sha256'],'Cleanup execution differs from its preview')
+        after=protected();before=load(D/'protected-before.json')
+        for path,sha in before.items():
+            mutable_index=path==str(P(C['roots']['artifacts'])/'fsva-retirements-v1/index.json')
+            if not mutable_index:need(after.get(path)==sha,'Historical record changed during cleanup: '+path)
+        need(completed(G)['completed']==load(D/'after-drain.json')['completed'],'Scientific completion records changed during cleanup')
+        s['cleaned']=True;save(J,s)
+        say('Observed filesystem space change: '+str(reclaimed['filesystem_available_delta_bytes'])+' bytes; details '+str(D/'cleanup-result.json'))
+    need(shutil.disk_usage(ROOT).free>=100*1024**3,'Cleanup finished but less than 100 GiB is available; no new paid allocations will be submitted')
     checks=probe(s['manifest'],'after',work);save(D/'latest-preview.json',checks)
     if not s.get('verified'):
         need(checks['frontier']['unfinished']==load(graph(s['manifest'])['config']['continuation']['manifest'])['report']['remaining_stages'],'Completed retained work unexpectedly appears unfinished')
@@ -346,7 +398,7 @@ def deploy():
     reuse=load(graph(s['manifest'])['config']['continuation']['manifest'])['report']
     say('Historical reuse: '+json.dumps({k:reuse[k] for k in ('verified_completed','retained_verified_completed','archived_verified_completed','total_stages','remaining_stages')}))
     say('Budgets (unchanged): '+json.dumps(checks['budgets']))
-    say('Scientific checkpoint implementation/library identity verified; payload checks remain enforced on reuse. Retirement is not repeated.')
+    say('Scientific checkpoint implementation/library identity verified; payload checks remain enforced on reuse. Completed cleanup is not repeated.')
     save(D/'active-manifest.json',dict(manifest=s['manifest'],commit=TARGET))
     if not checks['frontier']['useful']:
         say('No useful work remains; genuine failed/blocked stages retained. No paid allocations submitted.');return dict(running=False,status='no_useful_work')
@@ -355,7 +407,7 @@ def deploy():
     if not ws and free_lock(D/'watcher.lock'):
         cmd='exec '+shlex.join(['env','OMICLASS_DEPLOY_COMMIT='+TARGET,str(PY),'-I','-B',str(P(__file__).resolve()),'watch'])+' >>'+shlex.quote(str(D/'supervisor-wrapper.log'))+' 2>&1'
         session=subprocess.run(['tmux','has-session','-t','='+SESSION],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
-        run(['tmux','new-window' if session else 'new-session','-d','-t' if session else '-s',SESSION,'-n','scheduler-v7',cmd])
+        run(['tmux','new-window' if session else 'new-session','-d','-t' if session else '-s',SESSION,'-n','scheduler-v8',cmd])
     began=time.monotonic();epoch=time.time();deadline=began+900
     while time.monotonic()<deadline:
         ws=watchers();live=queue()
@@ -383,7 +435,7 @@ if __name__=='__main__':
                 traceback.print_exc();save(D/'result.json',dict(ok=False,error=str(e)));sys.exit(1)
 OMICLASS_DEPLOY_PY
   if [[ -f "$D/result.json" ]]; then mv "$D/result.json" "$D/result-$(date +%s)-$$.json"; fi
-  DS="omiclass-deploy-v7-$(date +%s)-$$"
+  DS="omiclass-deploy-v8-$(date +%s)-$$"
   tmux new-session -d -s "$DS" -n deploy "exec env OMICLASS_DEPLOY_COMMIT='$RELEASE' '$PY' -I -B '$D/deploy.py' >>'$D/deploy.log' 2>&1"
   echo "Deployment running in tmux: $DS"
   # Wait for the driver to acquire its lock before allowing another launcher.
@@ -402,9 +454,9 @@ flock -u 9
 tail -n 12 -F "$D/deploy.log" & TAIL_PID=$!
 trap 'kill "$TAIL_PID" 2>/dev/null || true' EXIT
 trap 'echo "Deployment continues in tmux. See '$D'/deploy.log"; exit 130' INT TERM
-deadline=$((SECONDS+21600))
+deadline=$((SECONDS+43200))
 while [[ ! -f "$D/result.json" ]]; do
-  (( SECONDS < deadline )) || { echo "ERROR: Monitoring reached six hours; deployment was not cancelled. Inspect $D/deploy.log"; exit 1; }
+  (( SECONDS < deadline )) || { echo "ERROR: Monitoring reached twelve hours; deployment was not cancelled. Inspect $D/deploy.log"; exit 1; }
   sleep 5
   if flock -n -E 99 "$D/deploy.lock" true; then
     [[ -f "$D/result.json" ]] || { echo "ERROR: Driver exited without a final result. Inspect $D/deploy.log; rerun this block after reviewing the error."; exit 1; }
@@ -421,6 +473,11 @@ print('\nCommit: '+json.loads((p/'active-manifest.json').read_text())['commit']+
 print('Supervisor: '+('alive, PID '+str(r['supervisor_pid']) if r.get('running') else r.get('status','stopped')))
 for x in r.get('jobs',[]):print('Slurm: '+x['job']+' '+x['pool']+' '+x['state'])
 print('Evidence and unchanged-budget preview: '+str(p))
+cleanup=json.loads((p/'cleanup-result.json').read_text())
+print('Observed filesystem space change: '+str(cleanup['filesystem_available_delta_bytes'])+' bytes ('+format(cleanup['filesystem_available_delta_bytes']/1024**3,'.2f')+' GiB)')
+reuse=json.loads((p/'continuation-report.json').read_text()) if (p/'continuation-report.json').exists() else json.loads(pathlib.Path(json.loads(pathlib.Path(r['manifest']).read_text())['config']['continuation']['manifest']).read_text())['report']
+print('Historical completions: '+str(reuse['verified_completed'])+'; retained: '+str(reuse['retained_verified_completed'])+'; archived: '+str(reuse['archived_verified_completed']))
+print('Retained stages: '+str(reuse['total_stages'])+'; newly excluded fSVA stages: '+str(len(reuse['benchmark_selection']['fsva_excluded_stage_ids']))+'; remaining at verification: '+str(reuse['remaining_stages']))
 print('\nTomorrow:')
 print(f'{py} -B -m omiclass_runtime pool-report --manifest {m} --live')
 print(f'{py} -B -m omiclass_runtime status --manifest {m} --json')

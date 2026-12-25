@@ -15,7 +15,7 @@ from .pool_config import settings
 from .pool_dispatch import accepts,reservation_signature
 from .pool_queue import Queue, directory, execution_identity, complete, cancel_path,allocation_name
 from .pool_policy import terminal
-from .pool_index import indexed,current,profile
+from .pool_index import indexed,current,profile,reservation
 from .shared_fs import paths,exists
 
 
@@ -75,6 +75,31 @@ def resource_blocked(graph,name,prior,terminal):
 
 
 @indexed
+def storage_admission(graph,names,terminal):
+    """Check ready work against free capacity and current reservations before billing."""
+    from .io import lock
+    from .pool_queue import DURABLE
+    from .shared_fs import disk_usage
+    queue=Queue(graph);index=current(graph);snapshot=index.snapshot
+    free=min(disk_usage(graph['config']['roots'][key]).free for key in DURABLE)
+    required={}
+    for name in names:
+        pool=settings(graph['config'])['pools'][name]
+        candidates=[index.nodes[key] for key in snapshot.ready if key not in terminal and key not in snapshot.claimed
+            and not index.nodes[key].get('consume_only') and accepts(name,pool,index.nodes[key],profile(graph['config'],index.nodes[key]))]
+        if candidates:required[name]=min(reservation(graph['config'],n)['persistent'] for n in candidates)
+    diagnostic=queue.storage()
+    with lock(directory(graph)/'admission.lock'):
+        live=queue.live()
+        result={}
+        for name,amount in required.items():
+            room,reason,_=queue.storage_room(live,amount,current=diagnostic,free=free)
+            result[name]=dict(admissible=room,reason=reason,available_bytes=free,
+                reserved_bytes=sum(r.get('reservation',{}).get('persistent',0) for r in live),minimum_ready_bytes=amount)
+        return result
+
+
+@indexed
 def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=None):
     from .stage_adoption import guard
     guard(graph,fresh=execute)
@@ -111,7 +136,7 @@ def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=
                 if row.get('graph_identity')==graph['identity']:previous[row['pool']]=row
             for name in progress['ready_pools']:
                 if name in live:continue
-                if previous.get(name,{}).get('status') in {'unschedulable','persistent_budget','persistent_free_space'}:
+                if previous.get(name,{}).get('status') in {'unschedulable','persistent_budget'}:
                     blockers[name]=previous[name]['status'];continue
                 prior=previous.get(name,{})
                 if resource_blocked(graph,name,prior,progress['terminal']):
@@ -121,6 +146,11 @@ def watch(graph, *, execute=False, timeout=86400, interval=30,runner=None,sleep=
                 if len(rows)>=budget.cycles or sum(r['charged_seconds'] for r in rows.values())+budget.wall>budget.maximum:
                     exhausted.append(name)
                 else:ready.append(name)
+            if ready:
+                storage=storage_admission(graph,ready,progress['terminal'])
+                for name,row in storage.items():
+                    if not row['admissible']:blockers[name]=row['reason']
+                ready=[name for name in ready if name in storage and storage[name]['admissible']]
             if blockers and not live and not ready:return dict(status='configuration_blocker',pools=blockers,**progress)
             if ready:submit(graph,execute=True,runner=run,ready_only=True,only_pools=ready)
             elif not live and exhausted:return dict(status='allocation_budget_exhausted',pools=exhausted,**progress)

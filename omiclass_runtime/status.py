@@ -6,7 +6,7 @@ import time
 
 from .io import read,sha256
 from .stages import node_directory
-from .benchmark_selection import EXCLUDED,PRIMARY_GROUPS
+from .benchmark_selection import EXCLUDED,PRIMARY_GROUPS,is_fsva
 
 
 ACTIVE={'RUNNING','COMPLETING','PENDING','CONFIGURING','SUSPENDED','RESIZING'}
@@ -136,6 +136,7 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
             node['stage']=='predict' and (node.get('source_job') or {}).get('id') in EXCLUDED)
         scope=('supplementary' if node['task']=='cll/internal' and
             node['key'] in {'expression__none__omiclass','expression__none'} else 'excluded') if historical_expression else 'primary'
+        if is_fsva(node):scope='excluded'
         row['benchmark_scope']=scope;scopes[scope][status]+=1
         if record.get('adoption'):row['adoption']=record['adoption']
         measurements=directory/'measurements.json'

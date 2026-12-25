@@ -24,13 +24,13 @@ def test_complete_benchmark_removals_dependencies_and_scopes(config,monkeypatch)
         baseline=build(config)
     old={n['id']:n for n in baseline['nodes']};current={n['id']:n for n in graph['nodes']}
     removed=[n for key,n in old.items() if key not in current and n['stage']=='classify']
-    assert len(removed)==145 and sum(n['availability']=='blocked' for n in removed)==15
-    assert all(n['key'] in {RAW,'expression__limma__omiclass'} for n in removed)
+    assert len(removed)==325 and sum(n['availability']=='blocked' for n in removed)==35
+    assert all((n['key'] in {RAW,'expression__limma__omiclass'} or 'fsva_exact' in n['key'].split('__')) for n in removed)
     assert not any(n['key']==RAW and n['task']=='cll/internal' for n in removed)
-    assert len([n for key,n in old.items() if key not in current and n['stage']=='predict'])==45
+    assert len([n for key,n in old.items() if key not in current and n['stage']=='predict'])==105
     assert len(graph['benchmark_policy']['supplementary_stage_ids'])==5
-    assert sum(n['stage']=='classify' for n in graph['nodes'])==16455
-    assert sum(n['stage']=='predict' for n in graph['nodes'])==4935
+    assert sum(n['stage']=='classify' for n in graph['nodes'])==16275
+    assert sum(n['stage']=='predict' for n in graph['nodes'])==4875
     # Every retained training, normalization, extraction and prediction node is
     # byte-for-byte identical; only benchmark comparison membership changes.
     assert all(n==old[key] for key,n in current.items() if n['stage']!='compare')

@@ -46,12 +46,12 @@ def report(config,graph=None):
     return result
 
 
-def validate_managed(config):
+def validate_managed(config,*,include_scratch=True):
     root=Path(config['roots']['results']).resolve()
     marker=root/'.omiclass-runtime-v1.json'
     if not marker.is_file() or read(marker)!=dict(version=1,roots=config['roots'],fresh_cluster_runs=True):
         raise ValueError('Cleanup refuses unregistered/historical result roots')
-    for key in ('artifacts','cache','checkpoints','intermediates','logs','scratch'):
+    for key in ('artifacts','cache','checkpoints','intermediates','logs')+(('scratch',) if include_scratch else ()):
         p=Path(config['roots'][key]).resolve()
         binding=p/'.omiclass-runtime-owner.json'
         if not binding.is_file() or read(binding)!=dict(results=str(root),version=1):

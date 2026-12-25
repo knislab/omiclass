@@ -205,6 +205,6 @@ docs/*
 docs/migration/*
 !docs/migration/*.md
 !docs/migration/*.json
-!docs/migration/deploy-scheduler-v7.sh
+!docs/migration/deploy-scheduler-v8.sh
 # Fresh native installation/validation outputs (environments, logs, assets).
 .native-validation/

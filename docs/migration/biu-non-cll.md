@@ -14,18 +14,18 @@ its plan. That procedure preserves completed work and allocation budgets.
 ## Plan and resources
 
 The catalogue-only plan contains 18 runnable workflows, all five original seeds,
-and 22,080 stages. Deployment input/compatibility preflight can further exclude
+and 21,840 stages. Deployment input/compatibility preflight can further exclude
 unsupported configurations; its evidence is saved, never silently substituted.
 
 | Stage | Catalogue-eligible count |
 |---|---:|
 | Preparation | 80 |
 | Normalization / extraction | 505 / 505 |
-| Classification | 11,180 |
-| Comparison | 2,320 |
+| Classification | 11,020 |
+| Comparison | 2,280 |
 | Prediction normalization / extraction | 2,400 / 2,400 |
-| Prediction | 2,690 |
-| CPU / GPU stages | 19,175 / 2,905 |
+| Prediction | 2,650 |
+| CPU / GPU stages | 18,935 / 2,905 |
 
 Training workflows: ALS (internal, HiSeq), AML (internal, TCGA), B-ALL
 (internal, GSE181157), BRCA (internal, APOLLO), COVID (internal, GSE156063),
@@ -33,8 +33,8 @@ HEART (internal, GSE116250), IBD (internal, IBDMDB), UCEC (internal, CPTAC).
 Prediction-only workflows: BRCA/SCAN-B and IBD/GSE235236.
 
 The [benchmark policy](../benchmark-policy.md) excludes
-`expression__none__omiclass` and `expression__limma__omiclass`. Exact-fSVA and
-frozen-quantile Omiclass remain included; raw LR/SVM/MLP, DE, foundation protocols, all four
+`expression__none__omiclass` and `expression__limma__omiclass`. Exact-fSVA configurations are
+temporarily excluded throughout the non-CLL benchmark; frozen-quantile Omiclass remains included; raw LR/SVM/MLP, DE, foundation protocols, all four
 representations and applicable corrections are unchanged. No seed, budget,
 feature-selection, stacking, calibration or holdout protocol is changed.
 
@@ -71,7 +71,7 @@ Adjust them explicitly if pilot measurements justify more time.
 ## Unsupported entries and storage
 
 `unsupported.json` records all catalogue/preflight exclusions by workflow, seed,
-stage and configuration. Catalogue-only exclusions total 11,160 stages:
+stage and configuration. Catalogue-only unsupported entries total 11,115 stages:
 
 - `ra/internal`, `ra/r4ra`, `ra/peac`: unavailable processed expression / unverified
   external endpoint. No synthetic counts or endpoint recoding.
@@ -191,7 +191,7 @@ Ctrl-C stops the supervisor but does not cancel already allocated jobs.
 
 For a planned interruption, stop the supervisor and gracefully signal only the
 verified benchmark batch controllers with USR1, then wait for all allocations
-to exit. The automated scheduler-v7 script performs these checks and signals.
+to exit. The automated scheduler-v8 script performs these checks and signals.
 It does not use `pool-cancel`, whose cancellation marker requires a separate
 explicit recovery decision. Do not add runtime `--resume`: that option also
 resets exhausted unlocked scientific failure counters. Preserve genuine failure
@@ -200,18 +200,16 @@ history and use the same saved manifest instead.
 Completed stages and committed optimizer/fold/candidate checkpoints remain.
 An unfinished estimator or extraction unit may repeat. No scientific search or
 allocation-time budget is increased. An exhausted allocation budget requires
-explicit operator review. The scheduler-v7 supervisor wrapper also honors a
+explicit operator review. The scheduler-v8 supervisor wrapper also honors a
 `STOP` file in its deployment evidence directory; use it before manually stopping
 that wrapper's supervisor, so a transient-error retry cannot restart it.
 
-## Scheduler-v7 selection and concurrency deployment
+## Historical scheduler-v7 selection and concurrency deployment
 
-The running scheduler-v6 manifest still has 22,130 stages. Use the reviewed
-[automated deployment script](deploy-scheduler-v7.sh), pinned to the approved
-release commit via `OMICLASS_DEPLOY_COMMIT`. It runs on the login node, records
-progress/accounting/failure logs, stops the verified supervisor, gracefully drains
-only the identity-matched allocations, refreshes the framework without reinstalling
-dependencies, then publishes scheduler-v7 using:
+Historically, the scheduler-v6 manifest had 22,130 stages. The scheduler-v7
+deployment recorded progress/accounting/failure logs, stopped the verified
+supervisor, drained only identity-matched allocations and refreshed the framework
+without reinstalling dependencies, before publishing scheduler-v7 using:
 
 ```bash
 "$PY" -I -B -m omiclass_runtime pool-continue \
@@ -253,3 +251,14 @@ released filesystem-admission and incremental dependency-verification behavior;
 those production mechanisms were not changed. No BIU connection, submission,
 production fitting, asset transfer or retirement was performed. The combined
 deployment still requires its actual BIU controlled-pause verification.
+
+## Current scheduler-v8 deployment
+
+For the running `3c5b24d` scheduler-v7 experiment, use the single pinned
+[automated scheduler-v8 procedure](deploy-scheduler-v8.sh). It replaces the
+historical v7 instructions above, including explicit all-fSVA exclusion and
+verified cleanup. See [fSVA scope, cleanup and storage admission](fsva-exclusion.md).
+The retained plan has 21,840 stages; all original scientific exports and inference
+dependencies remain, while excluded execution recovery can be safely retired.
+Actual filesystem savings are printed after execution and cannot be predicted
+from the inflated NFS inode ledger.

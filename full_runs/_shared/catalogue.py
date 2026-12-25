@@ -29,6 +29,7 @@ def benchmark_scope(task, configuration):
     if configuration==RAW_OMICLASS:
         return 'supplementary' if task==SUPPLEMENTARY_TASK else 'excluded'
     if configuration=='expression__limma__omiclass':return 'excluded'
+    if task not in {'cll/internal','cll/dkfz'} and 'fsva_exact' in configuration.split('__'):return 'excluded'
     return 'primary'
 
 
