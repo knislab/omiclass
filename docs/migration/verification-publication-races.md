@@ -126,3 +126,14 @@ Only when the operator chooses to resume at that future window (paid submission)
 Do not add runtime `--resume`: prior retry history and budgets stay intact. A
 pool whose existing allocation budget is exhausted remains exhausted; this
 release does not silently expand paid allocation limits.
+
+## Combined scheduler-v7 selection update
+
+The subsequent [benchmark selection](../benchmark-policy.md) also excludes
+`expression__limma__omiclass`; exact-fSVA/frozen-quantile Omiclass stay enabled.
+Use [the current automated deployment](deploy-scheduler-v7.sh) for the existing
+22,130-stage scheduler-v6 run. It includes the concurrency repair and the explicit
+`pool-continue --exclude-expression-omiclass` migration to 22,080 scheduled stages,
+without deleting historical work or changing the fSVA guard. Earlier commands
+in this report describe the concurrency-only upgrade and do not apply the new
+selection unless that continuation flag is supplied.

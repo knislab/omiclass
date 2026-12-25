@@ -28,6 +28,7 @@ def benchmark_classifiers(task, configuration):
 def benchmark_scope(task, configuration):
     if configuration==RAW_OMICLASS:
         return 'supplementary' if task==SUPPLEMENTARY_TASK else 'excluded'
+    if configuration=='expression__limma__omiclass':return 'excluded'
     return 'primary'
 
 

@@ -14,26 +14,27 @@ its plan. That procedure preserves completed work and allocation budgets.
 ## Plan and resources
 
 The catalogue-only plan contains 18 runnable workflows, all five original seeds,
-and 22,130 stages. Deployment input/compatibility preflight can further exclude
+and 22,080 stages. Deployment input/compatibility preflight can further exclude
 unsupported configurations; its evidence is saved, never silently substituted.
 
 | Stage | Catalogue-eligible count |
 |---|---:|
 | Preparation | 80 |
 | Normalization / extraction | 505 / 505 |
-| Classification | 11,220 |
+| Classification | 11,180 |
 | Comparison | 2,320 |
 | Prediction normalization / extraction | 2,400 / 2,400 |
-| Prediction | 2,700 |
-| CPU / GPU stages | 19,225 / 2,905 |
+| Prediction | 2,690 |
+| CPU / GPU stages | 19,175 / 2,905 |
 
 Training workflows: ALS (internal, HiSeq), AML (internal, TCGA), B-ALL
 (internal, GSE181157), BRCA (internal, APOLLO), COVID (internal, GSE156063),
 HEART (internal, GSE116250), IBD (internal, IBDMDB), UCEC (internal, CPTAC).
 Prediction-only workflows: BRCA/SCAN-B and IBD/GSE235236.
 
-The original [benchmark policy](../benchmark-policy.md) excludes only
-`expression__none__omiclass`; raw LR/SVM/MLP, DE, foundation protocols, all four
+The [benchmark policy](../benchmark-policy.md) excludes
+`expression__none__omiclass` and `expression__limma__omiclass`. Exact-fSVA and
+frozen-quantile Omiclass remain included; raw LR/SVM/MLP, DE, foundation protocols, all four
 representations and applicable corrections are unchanged. No seed, budget,
 feature-selection, stacking, calibration or holdout protocol is changed.
 
@@ -70,7 +71,7 @@ Adjust them explicitly if pilot measurements justify more time.
 ## Unsupported entries and storage
 
 `unsupported.json` records all catalogue/preflight exclusions by workflow, seed,
-stage and configuration. Catalogue-only exclusions total 11,170 stages:
+stage and configuration. Catalogue-only exclusions total 11,160 stages:
 
 - `ra/internal`, `ra/r4ra`, `ra/peac`: unavailable processed expression / unverified
   external endpoint. No synthetic counts or endpoint recoding.
@@ -188,20 +189,67 @@ with the same saved plan. Existing active pools are recognized; completed stages
 are skipped. Do not replan, change source/configuration, or start two supervisors.
 Ctrl-C stops the supervisor but does not cancel already allocated jobs.
 
-For an explicit stop, inspect `pool-cancel --manifest "$PLAN"`; adding `--execute`
-cancels only this benchmark's matching allocations and records cancellation.
-Completed stages and committed checkpoints remain. Interrupted optimizer/fold/
-candidate units recover on restart; an unfinished estimator or extraction unit
-may repeat. No scientific search budget is increased.
+For a planned interruption, stop the supervisor and gracefully signal only the
+verified benchmark batch controllers with USR1, then wait for all allocations
+to exit. The automated scheduler-v7 script performs these checks and signals.
+It does not use `pool-cancel`, whose cancellation marker requires a separate
+explicit recovery decision. Do not add runtime `--resume`: that option also
+resets exhausted unlocked scientific failure counters. Preserve genuine failure
+history and use the same saved manifest instead.
 
-After **all benchmark allocations have ended**, this explicit paid resume clears
-cancellation/exhausted unlocked retry counters and keeps completed work:
+Completed stages and committed optimizer/fold/candidate checkpoints remain.
+An unfinished estimator or extraction unit may repeat. No scientific search or
+allocation-time budget is increased. An exhausted allocation budget requires
+explicit operator review. The scheduler-v7 supervisor wrapper also honors a
+`STOP` file in its deployment evidence directory; use it before manually stopping
+that wrapper's supervisor, so a transient-error retry cannot restart it.
+
+## Scheduler-v7 selection and concurrency deployment
+
+The running scheduler-v6 manifest still has 22,130 stages. Use the reviewed
+[automated deployment script](deploy-scheduler-v7.sh), pinned to the approved
+release commit via `OMICLASS_DEPLOY_COMMIT`. It runs on the login node, records
+progress/accounting/failure logs, stops the verified supervisor, gracefully drains
+only the identity-matched allocations, refreshes the framework without reinstalling
+dependencies, then publishes scheduler-v7 using:
 
 ```bash
-"$PY" -I -B -m omiclass_runtime pool-submit --manifest "$PLAN" --submit --resume --ready-only
-"$PY" -I -B -m omiclass_runtime pool-watch --manifest "$PLAN" \
-  --execute --timeout 1209600 --interval 120 > "$ROOT/logs/supervisor-resume.log" 2>&1
+"$PY" -I -B -m omiclass_runtime pool-continue \
+  --manifest "$ROOT/intermediates/scheduler-v6/continued.plan.json" \
+  --source-commit 600e08d \
+  --destination "$ROOT/intermediates/scheduler-v7" \
+  --exclude-expression-omiclass --execute
 ```
 
-Attempt history and checkpoints stay in place. Allocation-time budgets are not
-reset by `--resume`; an exhausted budget requires explicit operator review.
+The continuation command alone never submits training. The automated script
+submits paid allocations only after verification and preview, through one
+persistent tmux supervisor. It preserves the run tag, roots, all historical
+completions (including excluded fits/comparisons), source identities, models,
+checkpoints, retirement certificates, retry credits and allocation budgets.
+The new scheduling DAG has 22,080 stages; its remaining count is that total minus
+**retained** verified completions, not minus the larger historical completion count.
+The script verifies both counts and the exact selection before submission. It
+also raises its own descriptor limits inside tmux, preserves the old supervisor's
+locale/R environment and avoids runtime `--resume`, cleanup and retirement.
+
+All uncommitted in-flight units remain subject to the existing checkpoint
+granularity. fSVA fingerprint failures remain guarded; this deployment does not
+reset scientific failures or change correction compatibility rules. No CLL or
+unrelated allocation is cancelled. If another Omiclass run shares this codebase,
+the script stops for review instead of updating its active environment.
+
+Rerunning the same pinned script resumes its deployment journal. A partial
+continuation publication is preserved and, if necessary, a fresh child directory
+is used. An already running verified successor supervisor is reused. Budgets
+are never increased or reset; exhausted budgets remain a blocking condition.
+
+Local release validation: 102 focused tests passed for benchmark scope/counts,
+unchanged retained nodes and legacy training identities, distinct comparison
+outputs, verified archival/continuation (including a later successor), corruption
+rejection, Slurm terminal reconciliation, shared verification races, retirement
+compatibility and deployment isolation. Bash and embedded Python syntax were
+checked. Two stale test expectations were corrected to reflect the already
+released filesystem-admission and incremental dependency-verification behavior;
+those production mechanisms were not changed. No BIU connection, submission,
+production fitting, asset transfer or retirement was performed. The combined
+deployment still requires its actual BIU controlled-pause verification.

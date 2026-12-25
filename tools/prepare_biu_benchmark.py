@@ -69,12 +69,13 @@ def prepare(config,destination,*,check_inputs=False):
     graph['identity']=identity({k:v for k,v in graph.items() if k!='identity'})
     pools=preview(graph)
     if pools['uncovered']:raise ValueError('Some runnable stages have no allocation pool')
+    from omiclass_runtime.benchmark_selection import EXCLUDED as EXCLUDED_CONFIGURATIONS
     for node in graph['nodes']:
         if node['task'] in EXCLUDED or node.get('source_task') in EXCLUDED:
             raise ValueError('A CLL dependency entered the non-CLL graph')
-        if (node['stage']=='classify' and node['key']=='expression__none__omiclass' or
-                (node.get('source_job') or {}).get('id')=='expression__none__omiclass'):
-            raise ValueError('Excluded raw-expression Omiclass entered the graph')
+        if (node['stage']=='classify' and node['key'] in EXCLUDED_CONFIGURATIONS or
+                (node.get('source_job') or {}).get('id') in EXCLUDED_CONFIGURATIONS):
+            raise ValueError('Excluded expression Omiclass entered the graph')
     # These are admission reservations, not measured or predicted retained bytes.
     reserved=sum(reservation(config,n)['persistent'] for n in graph['nodes'])/GIB
     report=dict(version=1,manifest=str(manifest),input_preflight_checked=check_inputs,

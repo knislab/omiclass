@@ -190,13 +190,19 @@ def test_live_monitor_reports_allocated_reserved_and_busy_cpus_without_history_s
     assert '112 allocated, 96 leased/reserved, 84.0 busy' in terminal(result)
 
 
-def test_corruption_after_continuation_prevents_submission(producer):
-    from omiclass_runtime.pool_continuation import prepare
-    from omiclass_runtime.pool_slurm import submit
+def test_corruption_after_continuation_is_rejected_before_dependency_consumption(producer):
+    from omiclass_runtime.pool_continuation import prepare,guard
+    from omiclass_runtime.pool_dispatch import Dispatcher
     result=prepare(producer['manifest'],producer['destination'],source_commit=PRODUCER,execute=True)
     graph=read(result['manifest']);producer['model'].write_text('{}')
     with pytest.raises(ValueError,match='artifact changed'):
-        submit(graph,execute=True,runner=lambda *a,**kw:pytest.fail('Corrupted run submitted'))
+        guard(graph)
+    # Startup intentionally avoids a global payload walk. The actual ready
+    # consumer still verifies its ancestry before admitting scientific work.
+    controller=Dispatcher(graph,Path(result['manifest']),'cpu',
+        popen=lambda *a,**kw:pytest.fail('Corrupted dependency reached a worker'))
+    with pytest.raises(ValueError,match='Verified upstream dependency changed'):
+        controller.verify_dependencies(graph['nodes'][1])
 
 
 def test_ready_classification_takes_priority_over_excess_gpu_prefetch(producer):

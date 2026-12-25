@@ -6,6 +6,7 @@ import time
 
 from .io import read,sha256
 from .stages import node_directory
+from .benchmark_selection import EXCLUDED,PRIMARY_GROUPS
 
 
 ACTIVE={'RUNNING','COMPLETING','PENDING','CONFIGURING','SUSPENDED','RESIZING'}
@@ -129,11 +130,12 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
         row=dict(id=node['id'],task=node['task'],seed=node['seed'],stage=node['stage'],backend=node['backend'],
                  status=status,reasons=node['reasons']+([record['reason']] if record.get('reason') else []),
                  slurm_job_id=scheduler_id,accounting=accounting)
-        raw_scope=(
-            node['stage']=='classify' and node['key']=='expression__none__omiclass' or
-            node['stage']=='compare' and node['key']=='expression__none' or
-            node['stage']=='predict' and node.get('source_job',{}).get('id')=='expression__none__omiclass')
-        scope=('supplementary' if node['task']=='cll/internal' else 'excluded') if raw_scope else 'primary'
+        historical_expression=(
+            node['stage']=='classify' and node['key'] in EXCLUDED or
+            node['stage']=='compare' and node['key'] in PRIMARY_GROUPS or
+            node['stage']=='predict' and (node.get('source_job') or {}).get('id') in EXCLUDED)
+        scope=('supplementary' if node['task']=='cll/internal' and
+            node['key'] in {'expression__none__omiclass','expression__none'} else 'excluded') if historical_expression else 'primary'
         row['benchmark_scope']=scope;scopes[scope][status]+=1
         if record.get('adoption'):row['adoption']=record['adoption']
         measurements=directory/'measurements.json'
@@ -157,6 +159,11 @@ def summarize(graph,*,scheduler=None,query_scheduler=False,storage=False,verify=
     if storage:
         from .storage import report
         result['storage']=report(config,graph)
+    if config.get('continuation'):
+        from .pool_continuation import certificate
+        doc=certificate(graph);current={n['id'] for n in graph['nodes']}
+        result['archived_historical_completions']=len(set(doc['completed'])-current)
+        result['historical_manifest']=doc['producer_plan']['path']
     return result
 
 

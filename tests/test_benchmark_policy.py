@@ -20,15 +20,17 @@ def test_complete_benchmark_removals_dependencies_and_scopes(config,monkeypatch)
     import _shared.catalogue as catalogue
     with monkeypatch.context() as before:
         before.setattr(catalogue,'benchmark_classifiers',lambda *a:catalogue.NATIVE_CLASSIFIERS)
+        before.setattr(catalogue,'benchmark_scope',lambda *a:'primary')
         baseline=build(config)
     old={n['id']:n for n in baseline['nodes']};current={n['id']:n for n in graph['nodes']}
     removed=[n for key,n in old.items() if key not in current and n['stage']=='classify']
-    assert len(removed)==95 and sum(n['availability']=='blocked' for n in removed)==10
-    assert all(n['key']==RAW and n['task']!='cll/internal' for n in removed)
-    assert len([n for key,n in old.items() if key not in current and n['stage']=='predict'])==30
+    assert len(removed)==145 and sum(n['availability']=='blocked' for n in removed)==15
+    assert all(n['key'] in {RAW,'expression__limma__omiclass'} for n in removed)
+    assert not any(n['key']==RAW and n['task']=='cll/internal' for n in removed)
+    assert len([n for key,n in old.items() if key not in current and n['stage']=='predict'])==45
     assert len(graph['benchmark_policy']['supplementary_stage_ids'])==5
-    assert sum(n['stage']=='classify' for n in graph['nodes'])==16505
-    assert sum(n['stage']=='predict' for n in graph['nodes'])==4950
+    assert sum(n['stage']=='classify' for n in graph['nodes'])==16455
+    assert sum(n['stage']=='predict' for n in graph['nodes'])==4935
     # Every retained training, normalization, extraction and prediction node is
     # byte-for-byte identical; only benchmark comparison membership changes.
     assert all(n==old[key] for key,n in current.items() if n['stage']!='compare')
@@ -63,23 +65,24 @@ def test_cll_training_plans_match_frozen_revision_for_every_seed(config,monkeypa
     assert len(build(config,tasks=['cll/internal'])['nodes'])==705
 
 
-def test_primary_comparisons_ignore_supplementary_candidate_and_preserve_legacy_output(config,tmp_path,monkeypatch):
+@pytest.mark.parametrize('condition',['none','limma'])
+def test_primary_comparisons_ignore_excluded_candidate_and_preserve_legacy_output(config,tmp_path,monkeypatch,condition):
     bootstrap(config)
     from model_runner import comparisons
     from omiclass_runtime.io import atomic,sha256
-    jobs=[];receipts={}
+    jobs=[];receipts={};group='expression__'+condition;excluded=group+'__omiclass'
     for family,score in [('omiclass',.99),('lr',.8),('svm',.7),('mlp',.6)]:
-        name='expression__none__'+family;out=tmp_path/name;out.mkdir()
+        name=group+'__'+family;out=tmp_path/name;out.mkdir()
         atomic(out/'worker_result.json',dict(out_dir=str(out)))
         atomic(out/'receipt.json',dict(attempt=str(out)))
         (out/'leaderboard.csv').write_text('model,selection_score_mean,selection_scoring\n'+family+','+str(score)+',f1_macro\n')
-        jobs.append(dict(id=name,lane='cpu',comparison_group='expression__none'))
+        jobs.append(dict(id=name,lane='cpu',comparison_group=group))
         receipts[name]=str(out/'receipt.json')
     plan=dict(task='cll/internal',jobs=jobs,seed_root=str(Path(config['roots']['results'])/'seed'))
     with activate(config):
-        legacy=comparisons(plan,'cpu',set(receipts),receipt_paths=receipts,primary_only=False)['expression__none']
-        legacy_file=Path(plan['seed_root'])/'comparisons/cpu/expression__none/selection.json';before=sha256(legacy_file)
-        primary=comparisons(plan,'cpu',set(receipts)-{RAW},receipt_paths=receipts,primary_only=True)['expression__none__benchmark']
+        legacy=comparisons(plan,'cpu',set(receipts),receipt_paths=receipts,primary_only=False)[group]
+        legacy_file=Path(plan['seed_root'])/'comparisons/cpu'/group/'selection.json';before=sha256(legacy_file)
+        primary=comparisons(plan,'cpu',set(receipts)-{excluded},receipt_paths=receipts,primary_only=True)[group+'__benchmark']
         assert legacy['selected_model']=='omiclass' and primary['selected_model']=='lr'
         assert {r['model'] for r in primary['candidates']}=={'lr','svm','mlp'}
         assert primary['status']=='complete' and primary['holdout_used'] is False
@@ -90,10 +93,10 @@ def test_primary_comparisons_ignore_supplementary_candidate_and_preserve_legacy_
         monkeypatch.setattr(stages,'training_plan',lambda *a:plan)
         monkeypatch.setattr(stage_adoption,'classification',lambda p,j:dict(receipt=receipts[j['id']]))
         monkeypatch.setattr(stage_adoption,'resolver',lambda:stage_adoption.Verifier({}))
-        node=dict(stage='compare',task='cll/internal',seed=11,lane='cpu',key='expression__none',configuration_ids=list(receipts))
+        node=dict(stage='compare',task='cll/internal',seed=11,lane='cpu',key=group,configuration_ids=list(receipts))
         assert stages.execute(config,node,tmp_path,1)['selected_model']=='omiclass'
-        main=dict(node,key='expression__none__benchmark',benchmark_primary=True,
-                  configuration_ids=[key for key in receipts if key!=RAW])
+        main=dict(node,key=group+'__benchmark',benchmark_primary=True,
+                  configuration_ids=[key for key in receipts if key!=excluded])
         assert stages.execute(config,main,tmp_path,1)['selected_model']=='lr'
         assert sha256(legacy_file)==before
 

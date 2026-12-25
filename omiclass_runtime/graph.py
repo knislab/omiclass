@@ -80,7 +80,9 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
             for seed in seeds:
                 plan=training_plan(task,seed,config)
                 if task in prediction_sources:plans[(task,seed)]=plan
-                selected=select(plan['jobs'],lane=lanes,backend=backends,classifier=classifiers,configuration=configurations)
+                selected=[job for job in select(plan['jobs'],lane=lanes,backend=backends,
+                    classifier=classifiers,configuration=configurations)
+                    if benchmark_scope(task,job['id'])!='excluded']
                 if not selected:continue
                 prep=add('prepare',task,seed,seed_root=plan['seed_root'],
                          reasons=[plan['definition']['blocked_reason']] if plan['definition'].get('blocked_reason') else [])
@@ -112,7 +114,7 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
                     if not complete:
                         omitted.append(dict(task=task,seed=seed,group=group,reason='Partial classifier selection; no cross-family winner declared'))
                         continue
-                    primary={'benchmark_primary':True} if group=='expression__none' else {}
+                    primary={'benchmark_primary':True} if group in ('expression__none','expression__limma') else {}
                     key=group+'__benchmark' if primary else group
                     compare_nodes[(task,seed,group)]=add('compare',task,seed,key,
                         [class_nodes[(task,seed,j['id'])] for j in jobs],
@@ -174,7 +176,9 @@ def build(config, *, tasks=None, seeds=None, lanes=None, backends=None, classifi
                          set(requested)==set(data['tasks']) and set(seeds)==set(SEEDS),
                      selectors=dict(lanes=lanes,backends=backends,classifiers=classifiers,
                                     configurations=configurations,stages=stages))
+        from .benchmark_selection import EXCLUDED
         payload['benchmark_policy']=dict(excluded_configuration='expression__none__omiclass',
+            excluded_configurations=list(EXCLUDED),
             supplementary_workflow='cll/internal',supplementary_stage_ids=[n['id'] for n in nodes
                 if n['stage']=='classify' and benchmark_scope(n['task'],n['key'])=='supplementary'])
         payload['identity']=identity(payload)

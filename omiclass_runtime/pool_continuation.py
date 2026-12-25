@@ -1,7 +1,8 @@
 """Verified same-root continuation after explicitly reviewed scheduler repairs.
 
-Scientific nodes, fitting implementation, dependency locks, paths and producer
-receipts stay unchanged. Only a new certificate and plan are published.
+Fitting implementation, dependency locks, paths and producer receipts stay
+unchanged. Optional explicit benchmark selection archives excluded nodes and
+publishes separate comparisons. Only a new certificate and plan are written.
 """
 from contextlib import ExitStack
 import copy
@@ -22,7 +23,8 @@ INPUT_IDENTITY_ERROR='Input identities changed for this seed. Preserve old resul
 ALLOWED={'omiclass_runtime/'+name+'.py' for name in (
     'pool_index','pool_verify','pool_continuation','pool_dispatch','pool_supervisor',
     'pool_queue','pool_policy','pool_slurm','pool_report','status','config','cli','stages','stage_adoption',
-    'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement','verification_cache')}
+    'io','shared_fs','storage_ledger','pool_capacity','pool_config','profiles','storage','fsva_retirement','verification_cache',
+    'graph','benchmark_selection')}
 ALLOWED.add('full_runs/_shared/verification.py')
 ALLOWED.add('full_runs/_shared/inputs.py')
 _certificates={}
@@ -188,7 +190,28 @@ def _guard(graph,*,installed,verify_files=True):
             raise ValueError('Continuation artifact changed: '+path)
 
 
-def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False,retry_input_errors=False):
+def _reviewed_selection_sources(git, before, after):
+    """Approve only the exact policy edits, never arbitrary scientific runner changes."""
+    edits = {
+        'full_runs/_shared/catalogue.py': (
+            b"        return 'supplementary' if task==SUPPLEMENTARY_TASK else 'excluded'\n    return 'primary'",
+            b"        return 'supplementary' if task==SUPPLEMENTARY_TASK else 'excluded'\n"
+            b"    if configuration=='expression__limma__omiclass':return 'excluded'\n    return 'primary'"),
+        'full_runs/model_runner.py': (
+            b"if primary_only and group=='expression__none':group+='__benchmark'",
+            b"if primary_only and group in ('expression__none','expression__limma'):group+='__benchmark'")}
+    approved = set()
+    for path, (old, new) in edits.items():
+        if before.get(path) == after.get(path):continue
+        original = git.read(path)
+        if original.count(old) != 1 or hashlib.sha256(original.replace(old,new)).hexdigest() != after.get(path):
+            raise ValueError('Unreviewed benchmark/scientific source change: ' + path)
+        approved.add(path)
+    return approved
+
+
+def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,filesystem_storage=False,
+            retry_input_errors=False,exclude_expression_omiclass=False):
     from .provenance import source_inventory,runtime_identity
     from .recovery import GitSource,legacy_functions
     from .pool_queue import directory,execution_identity
@@ -207,12 +230,18 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
     git.verify(before)
     after=source_inventory(old['config']['source_root'])
     changed={p for p in set(before)|set(after) if before.get(p)!=after.get(p)}
-    if changed-ALLOWED:raise ValueError('Unreviewed scheduler source changes: '+', '.join(sorted(changed-ALLOWED)))
+    approved = _reviewed_selection_sources(git,before,after)
+    if changed-ALLOWED-approved:raise ValueError('Unreviewed scheduler source changes: '+', '.join(sorted(changed-ALLOWED-approved)))
     for name in ('conda-explicit.txt','pip-requirements.txt','manifest.json'):
         relative='installation/locks/linux-64/'+name
         if hashlib.sha256(git.read(relative)).hexdigest()!=sha256(Path(old['config']['source_root'])/relative):
             raise ValueError('Dependency locks differ')
     target=copy.deepcopy(old);target['source_manifest']=after
+    selection = None
+    if exclude_expression_omiclass:
+        from .benchmark_selection import restrict
+        target, selection = restrict(target)
+    target_ids = {n['id'] for n in target['nodes']}
     if filesystem_storage:
         storage=target['config']['pool'].setdefault('storage',{})
         storage.update(admission='filesystem',minimum_free_gib=max(100,float(storage.get('minimum_free_gib',0))))
@@ -314,6 +343,12 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
                 ancestor=certificate(old)
                 files.update(ancestor['files'])
                 files[parent['manifest']]=dict(generation=generation(parent['manifest']),sha256=parent['sha256'])
+                # Prior selection changes can archive stages outside today's DAG.
+                # Their verified files and original producer identities remain bound.
+                for key,digest in ancestor['completed'].items():
+                    if key not in index.nodes:
+                        completed[key]=digest
+                        producers[key]=ancestor.get('completed_producers',{}).get(key,ancestor['producer_source_identity'])
             credits=copy.deepcopy(certificate(old).get('retry_credits',{})) if parent else {}
             credited=0
             if retry_input_errors:
@@ -342,26 +377,32 @@ def prepare(source_graph,destination,*,source_commit,execute=False,runner=None,f
                         for path in (attempt,log):
                             files[str(path)]=dict(generation=generation(path),sha256=index.verification.checksum(path))
                         row['attempts'][str(attempt)]=files[str(attempt)]['sha256'];row['credits']+=1;credited+=1
-            report=dict(valid=True,total_stages=len(old['nodes']),verified_completed=len(completed),
-                remaining_stages=len(old['nodes'])-len(completed),verified_files=len(files),
+            retained = set(completed) & target_ids
+            report=dict(valid=True,total_stages=len(target['nodes']),verified_completed=len(completed),
+                retained_verified_completed=len(retained),archived_verified_completed=len(completed)-len(retained),
+                source_total_stages=len(old['nodes']),
+                remaining_stages=len(target['nodes'])-len(retained),verified_files=len(files),
                 source_commit=git.commit,checkpoints_unchanged=True,scientific_work_executed=False,
                 changed_source_files=sorted(changed),reconciled_allocations=len(active),
                 verified_historical_preparations=len(prepared_contexts),input_identity_retry_credits=credited,
                 preparation_compatibility=[{k:row[k] for k in ('task','seed','identity','producer_implementation')}
                     for row in prepared_contexts.values()])
+            if selection is not None:report['benchmark_selection']=selection
             if not execute:return report
             from .verification_cache import Shared
             shared=Shared(target)
             for key in completed:
+                if key not in target_ids:continue
                 stamp,_,witnesses=index.verification.entries[key]
                 shared.save(index.nodes[key],runtime,stamp,witnesses)
             doc=dict(format=FORMAT,producer_git=git.descriptor(),producer_source=before,
                 producer_source_identity=identity(before),target_source=after,runtime=runtime,
-                execution_identity=execution_identity(old),nodes_identity=identity(old['nodes']),
+                execution_identity=execution_identity(old),nodes_identity=identity(target['nodes']),
                 config_identity=identity({k:v for k,v in target['config'].items() if k not in {'continuation','_config_path'}}),
                 producer_plan=dict(path=str(Path(source_graph).resolve()),sha256=sha256(source_graph)),
                 completed=completed,completed_producers=producers,files=files,report=report,
                 prepared_contexts=prepared_contexts,retry_credits=credits)
+            if selection is not None:doc['benchmark_selection']=selection
             if parent:doc['parent']=parent
             if reconciliation:doc['terminal_reconciliation']=reconciliation
             destination.mkdir(parents=True,exist_ok=False)

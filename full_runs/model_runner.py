@@ -311,7 +311,7 @@ def comparisons(plan, lane, completed, *, receipt_paths=None, resolve=None, prim
         if job['lane'] == lane:
             if primary_only and benchmark_scope(plan.get('task'),job['id'])!='primary':continue
             group=job['comparison_group']
-            if primary_only and group=='expression__none':group+='__benchmark'
+            if primary_only and group in ('expression__none','expression__limma'):group+='__benchmark'
             groups.setdefault(group, []).append(job)
     reports = {}
     for name, jobs in groups.items():

@@ -39,7 +39,7 @@ def test_configuration_has_exactly_five_exclusive_cpu_and_two_single_gpu_allocat
             assert 'cpus' not in pool['limits']
         else:assert a['gpus']==1 and 'gpu_type' not in a
         assert pool['limits']['minimum_scratch_free_gib']==8
-    assert cfg['pool']['storage']==dict(budget_gib=900,minimum_free_gib=100)
+    assert cfg['pool']['storage']==dict(admission='filesystem',minimum_free_gib=100)
     for key in ('results','intermediates','artifacts','cache','checkpoints','logs'):
         assert Path(cfg['roots'][key]).is_relative_to(Path('/private/knisbacher-lab/omiclass-benchmark').resolve())
     assert cfg['roots']['scratch']=='/tmp/omiclass-katzm-benchmark'
@@ -72,13 +72,13 @@ def test_full_non_cll_plan_has_all_seeds_and_no_blocked_or_duplicate_dependencie
     assert len(graph['tasks'])==18 and graph['seeds']==[11,61,73,80,89]
     assert not {'cll/internal','cll/dkfz'} & set(graph['tasks'])
     assert report['unsupported_workflows']==['ra/internal','ra/peac','ra/r4ra']
-    assert report['stages']==dict(prepare=80,classify=11220,normalize=505,extract=505,compare=2320,
-                                  predict=2700,**{'predict-normalize':2400,'predict-extract':2400})
-    assert (report['total_stages'],report['cpu_stages'],report['gpu_stages'])==(22130,19225,2905)
-    assert report['unsupported_stages']==11170 and report['maximum_concurrent_allocations']==7
+    assert report['stages']==dict(prepare=80,classify=11180,normalize=505,extract=505,compare=2320,
+                                  predict=2690,**{'predict-normalize':2400,'predict-extract':2400})
+    assert (report['total_stages'],report['cpu_stages'],report['gpu_stages'])==(22080,19175,2905)
+    assert report['unsupported_stages']==11160 and report['maximum_concurrent_allocations']==7
     nodes={n['id']:n for n in graph['nodes']};assert len(nodes)==len(graph['nodes'])
     assert all(set(n['dependencies'])<=nodes.keys() and n['availability']=='eligible' for n in nodes.values())
-    assert not any(n['key']=='expression__none__omiclass' for n in nodes.values())
+    assert not any(n['key'] in {'expression__none__omiclass','expression__limma__omiclass'} for n in nodes.values())
     assert not any(n.get('source_task') in tool.EXCLUDED for n in nodes.values())
     assert report['input_preflight_checked'] is False
     assert (Path(report['manifest']).parent/'unsupported.json').is_file()

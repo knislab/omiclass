@@ -59,6 +59,8 @@ def parser():
         help='Replace inode budget admission with filesystem availability and at least 100 GiB headroom')
     scheduler_continue.add_argument('--retry-input-identity-errors',action='store_true',
         help='Credit only logged implementation-identity failures whose historical inputs/tasks pass verification')
+    scheduler_continue.add_argument('--exclude-expression-omiclass',action='store_true',
+        help='Archive none/limma expression Omiclass stages and replace their comparisons; preserve all historical payloads')
     recover_preview=sub.add_parser('recovery-preview',help='Read-only verified recovery frontier; no training or submission')
     recover_preview.add_argument('--manifest',type=Path,required=True)
     recover_preview.add_argument('--verify',action='store_true',help='Freshly hash all certified dependency files')
@@ -166,7 +168,8 @@ def main(argv=None):
         elif args.command=='pool-continue':
             from .pool_continuation import prepare
             result=prepare(args.manifest,args.destination,source_commit=args.source_commit,execute=args.execute,
-                filesystem_storage=args.filesystem_storage,retry_input_errors=args.retry_input_identity_errors)
+                filesystem_storage=args.filesystem_storage,retry_input_errors=args.retry_input_identity_errors,
+                exclude_expression_omiclass=args.exclude_expression_omiclass)
             emit(result)
         elif args.command=='recovery-continue':
             from .stage_adoption import continue_recovery
