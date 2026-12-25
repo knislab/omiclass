@@ -126,7 +126,7 @@ from omiclass_runtime.pool_slurm import preview
 from omiclass_runtime.allocation_budget import Budget
 from omiclass_runtime.io import read
 from omiclass_runtime.pool_queue import cancel_path
-p,mode,repo,work=sys.argv[1:];g=checked_graph(pathlib.Path(p));c=g['config'];doc=certificate(g)
+p,mode,repo,work,live=sys.argv[1:];g=checked_graph(pathlib.Path(p));c=g['config'];doc=certificate(g)
 assert sys.version_info[:2]==(3,10),'Wrong Python'
 assert pathlib.Path(c['commands']['python']).resolve()==pathlib.Path(sys.executable).resolve(),'CPU interpreter differs'
 assert pathlib.Path(c['bert_python']).resolve()==pathlib.Path(sys.executable).resolve(),'BERT interpreter differs'
@@ -161,7 +161,7 @@ else:
         b=Budget(g,name,'preview');r=read(b.path) if b.path.exists() else {}
         used=sum(x['charged_seconds'] for x in r.values())
         budgets[name]=dict(cycles_used=len(r),cycles_limit=b.cycles,charged_seconds=used,limit_seconds=b.maximum,next_allocation_seconds=b.wall,admissible=len(r)<b.cycles and used+b.wall<=b.maximum)
-    assert s['useful']==0 or any(budgets[n]['admissible'] for n in s['ready_pools']),'No ready work with remaining approved allocation budget'
+    assert s['useful']==0 or live=='1' or any(budgets[n]['admissible'] for n in s['ready_pools']),'No ready work with remaining approved allocation budget'
     print(json.dumps(dict(frontier=s,preview=v,budgets=budgets)))
 '''
 
@@ -188,7 +188,7 @@ def managed(k):
         'OMICLASS_NATIVE_CONFIG','OMICLASS_MEMORY_CACHE_MB','OMICLASS_MODELS_ROOT','OMICLASS_BULKRNABERT_BASE_PYTHON','OMICLASS_BULKRNABERT_PYTHON'}
 
 def probe(plan,mode,work):
-    return json.loads(run([PY,'-I','-B','-c',PROBE,plan,mode,REPO,work],timeout=1800,env=environment()))
+    return json.loads(run([PY,'-I','-B','-c',PROBE,plan,mode,REPO,work,'1' if mode=='after' and queue() else '0'],timeout=1800,env=environment()))
 
 def watch():
     descriptor_limit()

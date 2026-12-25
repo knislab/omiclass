@@ -243,7 +243,7 @@ continuation publication is preserved and, if necessary, a fresh child directory
 is used. An already running verified successor supervisor is reused. Budgets
 are never increased or reset; exhausted budgets remain a blocking condition.
 
-Local release validation: 102 focused tests passed for benchmark scope/counts,
+Local release validation: 103 focused tests passed for benchmark scope/counts,
 unchanged retained nodes and legacy training identities, distinct comparison
 outputs, verified archival/continuation (including a later successor), corruption
 rejection, Slurm terminal reconciliation, shared verification races, retirement

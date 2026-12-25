@@ -56,3 +56,17 @@ def test_tmux_environment_preserves_absent_locale_and_python_variables(tmp_path,
     actual=code['environment']()
     assert actual['LANG']=='producer-locale' and actual['R_HOME']=='producer-R'
     assert 'TZ' not in actual and 'PYTHONPATH' not in actual
+
+
+def test_recheck_distinguishes_live_allocations_from_a_new_budget_request(tmp_path):
+    code=driver();code.update(PY=Path('/fixture/python'),REPO=tmp_path,environment=lambda:{})
+    calls=[]
+    code['run']=lambda args,**kwargs:calls.append(args) or '{}'
+    code['queue']=lambda:[]
+    code['probe'](tmp_path/'plan','after',tmp_path)
+    assert calls[-1][-1]=='0'
+    code['queue']=lambda:[dict(job='101',state='RUNNING')]
+    code['probe'](tmp_path/'plan','after',tmp_path)
+    assert calls[-1][-1]=='1'
+    code['probe'](tmp_path/'plan','before',tmp_path)
+    assert calls[-1][-1]=='0'
