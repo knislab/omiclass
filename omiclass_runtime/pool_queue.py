@@ -95,7 +95,7 @@ def complete(graph, node, runtime=None):
     return _complete(graph,node,runtime)
 
 
-def _complete(graph,node,runtime=None,*,checksum=None):
+def _complete(graph,node,runtime=None,*,checksum=None,diagnostic=None):
     if graph['config'].get('recovery'):
         from .stage_adoption import record
         if record(graph,node) is not None:return True
@@ -117,10 +117,11 @@ def _complete(graph,node,runtime=None,*,checksum=None):
         from .provenance import runtime_identity
         if record.get('runtime_identity')!=(runtime or runtime_identity(graph['config'])):
             return False
-        return verify_result(graph['config'], node, record.get('result', {}),checksum=checksum)
+        return verify_result(graph['config'], node, record.get('result', {}),checksum=checksum,diagnostic=diagnostic)
     except (OSError, ValueError, KeyError, TypeError) as error:
         from .shared_fs import stale
         if stale(error):raise
+        if diagnostic:diagnostic(type(error).__name__+': '+str(error))
         return False
 
 

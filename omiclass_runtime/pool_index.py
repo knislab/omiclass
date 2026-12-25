@@ -119,6 +119,7 @@ class Snapshot:
 
     def refresh(self,*,verify_all=False):
         from .provenance import runtime_identity
+        from .verification_cache import VerificationBusy
         if self.index.runtime is None:self.index.runtime=runtime_identity(self.graph['config'])
         check=self.index.verification;check.begin();self.changed_claims.clear()
         lazy=check.shared.available() and not verify_all
@@ -131,7 +132,10 @@ class Snapshot:
             present.add(key);stamp=check.version(path)
             if self.stamps.get(key)==stamp:continue
             self.states[key]=read(path);self.stamps[key]=stamp
-            self.change(key,check.check(self.index.nodes[key],self.index.runtime,shallow=lazy))
+            try:self.change(key,check.check(self.index.nodes[key],self.index.runtime,shallow=lazy))
+            except VerificationBusy:
+                if verify_all:raise
+                self.stamps.pop(key,None);self.change(key,False)
         for key in set(self.stamps)-present:
             self.change(key,False);self.states.pop(key,None);self.stamps.pop(key,None)
         if self.graph['config'].get('recovery'):
@@ -147,7 +151,10 @@ class Snapshot:
                 if dep in self.done and dep not in needed:needed.add(dep);todo.append(dep)
         if verify_all or not lazy and len(self.done)==len(self.index.nodes):needed.update(self.done)
         for key in needed:
-            self.change(key,check.check(self.index.nodes[key],self.index.runtime))
+            try:self.change(key,check.check(self.index.nodes[key],self.index.runtime))
+            except VerificationBusy:
+                if verify_all:raise
+                self.stamps.pop(key,None);self.change(key,False)
         self.records()
         from .pool_queue import directory
         live=directory(self.graph)/'live-index.json';self.claimed.clear()

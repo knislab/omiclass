@@ -7,6 +7,7 @@ unchanged previously hashed file, never a substitute for its first checksum.
 """
 from contextlib import contextmanager
 import fcntl
+import json
 import os
 from pathlib import Path
 import socket
@@ -15,6 +16,15 @@ import time
 from .io import atomic,identity,read
 from .pool_verify import generation
 from .shared_fs import retry_read
+from .signals import InterruptedRun
+
+
+class VerificationBusy(InterruptedRun):
+    """A bounded snapshot read could not stabilize; not a scientific failure."""
+
+
+def _descriptor_version(path,info):
+    return (str(path.resolve()),info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
 
 _mounts=None
 _contexts={}
@@ -89,16 +99,38 @@ class Shared:
 
     @retry_read
     def _read(self,path,cache):
-        try:stamp=generation(path)
-        except FileNotFoundError:return {}
-        previous=cache.get(str(path))
-        if previous and previous[0]==stamp:return previous[1]
-        envelope=read(path);body=envelope['data']
-        if identity(body)!=envelope['sha256']:raise ValueError('Shared verification evidence changed: '+str(path))
-        if generation(path)!=stamp:raise ValueError('Verification evidence changed during read')
-        if len(cache)>256:cache.clear()
-        cache[str(path)]=(stamp,body)
-        return body
+        # Atomic publishers replace the pathname, not the opened object. Bind
+        # the bytes and version to one descriptor; a concurrent valid replacement
+        # is not corruption. Never pair an old body with a new pathname version.
+        for delay in (0,.1,.25,.5):
+            if delay:time.sleep(delay)
+            if self.cancelled and self.cancelled():raise VerificationBusy('Verification snapshot cancelled: '+str(path))
+            try:stamp=generation(path)
+            except FileNotFoundError:return {}
+            previous=cache.get(str(path))
+            if previous and previous[0]==stamp:return previous[1]
+            try:
+                with path.open('rb') as stream:
+                    before=os.fstat(stream.fileno())
+                    envelope=json.load(stream)
+                    after=os.fstat(stream.fileno())
+            except FileNotFoundError:continue
+            body=envelope['data']
+            if identity(body)!=envelope['sha256']:raise ValueError('Shared verification evidence changed: '+str(path))
+            # Unlink can change ctime/link count on an already-open immutable
+            # snapshot. Size and mtime changes on that descriptor are unstable.
+            if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(
+                    after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):continue
+            if before.st_ctime_ns!=after.st_ctime_ns:
+                try:current=generation(path)
+                except FileNotFoundError:current=None
+                if current is not None and current[1:3]==(after.st_dev,after.st_ino):continue
+            version=_descriptor_version(path,after)
+            if len(cache)>256:cache.clear()
+            cache[str(path)]=(version,body)
+            return body
+        cache.pop(str(path),None)
+        raise VerificationBusy('Verification snapshot remained unstable after four reads: '+str(path))
 
     def _write(self,path,body):atomic(path,dict(data=body,sha256=identity(body)))
 

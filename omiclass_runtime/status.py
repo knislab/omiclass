@@ -28,7 +28,7 @@ def scheduler_states(job_ids):
     return states
 
 
-def verify_result(config,node,result,*,checksum=None):
+def verify_result(config,node,result,*,checksum=None,diagnostic=None):
     """Optional expensive read-only verification, never unpickle fitted models."""
     from .config import activate
     hash_file=checksum or sha256
@@ -41,7 +41,9 @@ def verify_result(config,node,result,*,checksum=None):
             with activate(config):
                 bootstrap(config)
                 from _shared.verification import verify_receipt
-                return verify_receipt(receipt,receipt.get('fingerprint'),checksum=hash_file)[0]
+                valid,reason=verify_receipt(receipt,receipt.get('fingerprint'),checksum=hash_file)
+                if not valid and diagnostic:diagnostic(reason)
+                return valid
         if node['stage']=='core':return all(Path(p).is_file() and hash_file(p)==h for p,h in receipt['files'].items())
         if node['stage']=='predict':
             if not all((path.parent/p).is_file() and hash_file(path.parent/p)==h for p,h in receipt['artifacts'].items()):return False

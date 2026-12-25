@@ -19,6 +19,7 @@ class Verification:
     def __init__(self,graph):
         self.graph=graph;self.entries={};self.versions={};self.digests={};self.memo={}
         self.hashes=0;self.bytes_hashed=0
+        self.errors={}
         from .verification_cache import Shared
         self.shared=Shared(graph,cancelled=lambda:getattr(self,'cancelled',lambda:False)())
         self.shared_stage_hits=0
@@ -126,9 +127,11 @@ class Verification:
     def check(self,node,runtime,*,fresh=False,shallow=False):
         from .stages import node_directory
         from .pool_queue import _complete
+        from .verification_cache import VerificationBusy
         path=str(node_directory(self.graph['config'],node)/'state.json');key=node['id']
         if fresh:
             self.memo.pop(key,None);self.versions.pop(path,None)
+            self.versions.clear()  # Refresh witnesses too at the rare completion recheck.
         stamp=self.version(path)
         if stamp is None:return False
         def reused():
@@ -139,6 +142,7 @@ class Verification:
             versions={p:self.version(p) for p in row['witnesses']}
             if any(portable(v)!=row['witnesses'][p] for p,v in versions.items()):return False
             self.entries[key]=(stamp,runtime,versions);self.shared_stage_hits+=1
+            self.errors.pop(key,None)
             return True
         if shallow and reused():return True
         if key in self.memo and self.memo[key][0]==stamp:return self.memo[key][1]
@@ -159,7 +163,8 @@ class Verification:
                         computed[0]=True
                         witnesses=self.witnesses(node,record) if record.get('status')=='complete' else {}
                         if any(self.checksum(p)!=d for p,d in node.get('inputs',{}).items()):return False,witnesses
-                        return _complete(self.graph,node,runtime,checksum=self.checksum),witnesses
+                        return _complete(self.graph,node,runtime,checksum=self.checksum,
+                            diagnostic=lambda message:self.errors.__setitem__(key,message)),witnesses
                 # New large exports may require a slow full hash. The main
                 # allocation thread continues to acknowledge safe CPU leases.
                 if getattr(self,'service',None):
@@ -177,11 +182,16 @@ class Verification:
                     if any(generation(p)!=v for p,v in witnesses.items() if v is not None):
                         raise ValueError('Dependency changed during verification')
                     self.entries[key]=(stamp,runtime,witnesses)
+                    self.errors.pop(key,None)
                     if generation(path)!=stamp:raise ValueError('Completion changed during verification')
                     if computed[0]:self.shared.save(node,runtime,stamp,witnesses)
                 else:self.entries.pop(key,None)
+            except VerificationBusy:
+                self.memo.pop(key,None);self.versions.clear()
+                raise
             except (OSError,ValueError,KeyError,TypeError) as error:
                 if stale(error):raise
+                self.errors[key]=type(error).__name__+': '+str(error)
                 value=False;self.entries.pop(key,None)
         self.memo[key]=(stamp,value)
         return value

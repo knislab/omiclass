@@ -18,6 +18,7 @@ from .pool_index import Index,scope,current,profile,reservation
 from .stages import initialize, node_directory
 from .pool_policy import terminal, fair_order, memory_charge, estimate_remaining
 from .shared_fs import paths,exists,is_file,disk_usage
+from .verification_cache import VerificationBusy
 
 
 def gpu_key(device,namespace):
@@ -122,11 +123,11 @@ class Dispatcher:
                 raise InterruptedRun('Allocation stopped during initialization')
             if time.monotonic()-self.last_startup_report>=2:self.initializing_status(self.phase)
 
-    def verified(self, node):
+    def verified(self, node,*,fresh=False):
         if self.runtime_identity is None:
             from .provenance import runtime_identity
             self.runtime_identity=runtime_identity(self.config)
-        value=self.index.verification.check(node,self.runtime_identity)
+        value=self.index.verification.check(node,self.runtime_identity,fresh=fresh)
         if value:
             self.done.add(node['id'])
         else:self.done.discard(node['id'])
@@ -225,6 +226,12 @@ class Dispatcher:
             if self.index.verification.checksum(path)!=digest:raise ValueError('Scientific input changed: '+path)
 
     def claim(self, node):
+        try:return self._claim(node)
+        except VerificationBusy:
+            self.wait_reason='verification_pending'
+            return None
+
+    def _claim(self, node):
         if self.deadline-time.time()-self.options['drain_seconds']<=0:
             self.wait_reason='deadline';return None
         request = dict(reservation(self.config, node))
@@ -242,7 +249,15 @@ class Dispatcher:
         if self.stopping or exists(cancelled) or self.verified(node):return None
         prior=node_directory(self.config,node)/'state.json'
         if prior.is_file() and read(prior).get('status')=='complete':
-            raise ValueError('Completed scientific stage failed verification; preserve its outputs: '+node['id'])
+            # The worker can publish completion after the readiness snapshot or
+            # a cached negative lookup. Verify a fresh snapshot before calling
+            # that normal transition corruption. Never retrain completed work.
+            if self.verified(node,fresh=True):
+                self.index.snapshot.change(node['id'],True)
+                return None
+            if read(prior).get('status')!='complete':return None
+            reason=self.index.verification.errors.get(node['id'],'receipt/state/input verification failed')
+            raise ValueError('Completed scientific stage failed verification; preserve its outputs: '+node['id']+'; '+reason)
         # Readiness can reuse historical proofs without a global payload walk.
         # Before consumption, validate only this candidate's actual ancestry.
         self.verify_dependencies(node)
@@ -263,6 +278,9 @@ class Dispatcher:
             try:
                 after=generation(state_path) if exists(state_path) else None
                 if after!=before:return None  # Reverify outside the lock next pass.
+                if state_path.is_file() and read(state_path).get('status')=='complete':
+                    self.wait_reason='completion_published'
+                    return None  # Fresh content verification happens outside admission.lock.
                 path = self.queue.path(node).with_suffix('.json')
                 previous = read(path) if is_file(path) else self.records().get(node['id'],{})
                 prior_memory=previous.get('metrics',{}).get('peak_worker_tree_pss_bytes',0)
@@ -453,6 +471,12 @@ class Dispatcher:
                     except ProcessLookupError:
                         pass
                 continue
+            self.index.verification.memo.pop(item['node']['id'],None)
+            self.index.verification.versions.pop(str(node_directory(self.config,item['node'])/'state.json'),None)
+            try:valid=self.verified(item['node'])
+            except VerificationBusy:
+                self.wait_reason='verification_pending'
+                continue  # Keep the existing claim and reap after a stable read.
             # The worker may already have reaped its native children; preserve
             # its existing high-water measurements alongside dispatcher samples.
             measurement = node_directory(self.config, item['node']) / 'measurements.json'
@@ -471,9 +495,6 @@ class Dispatcher:
             m['leased_core_seconds']+=(now-item['lease_at'])*len(item['row']['cpus'])
             m['cpu_utilization_percent'] = 100*m['cpu_seconds']/max(.001,m['leased_core_seconds'])
             m['mean_gpu_utilization_percent'] = m['gpu_utilization_sum']/m['gpu_samples'] if m['gpu_samples'] else None
-            self.index.verification.memo.pop(item['node']['id'],None)
-            self.index.verification.versions.pop(str(node_directory(self.config,item['node'])/'state.json'),None)
-            valid = self.verified(item['node'])
             state_path=node_directory(self.config,item['node'])/'state.json'
             state=read(state_path) if state_path.is_file() else {}
             m['product_cache_hits']=sum(bool(p.get('reused')) for p in state.get('result',{}).get('products',[]))
@@ -539,6 +560,12 @@ class Dispatcher:
             self.index.verification.service=self.service
             self.index.verification.cancelled=lambda:self.initializing and self.stopping
             with scope(self.graph,self.index):return self._run()
+        except VerificationBusy as error:
+            result=dict(status='verification_deferred',pool=self.name,dispatcher=self.id,hostname=self.hostname,
+                allocation_id=self.allocation_id,graph_identity=self.graph['identity'],
+                wait_reason='verification_pending',reason=str(error),updated_at=time.time())
+            atomic(self.report_dir/'status.json',result)
+            return result
         except InterruptedRun:
             result=dict(status='drained',pool=self.name,dispatcher=self.id,hostname=self.hostname,
                 allocation_id=self.allocation_id,graph_identity=self.graph['identity'],
